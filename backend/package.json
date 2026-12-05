@@ -1,0 +1,14 @@
+{
+  "name": "tuantojo-ruta-api",
+  "version": "1.0.0",
+  "description": "Backend REST de TuAntojo Ruta. Solo módulos nativos de Node, sin dependencias.",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

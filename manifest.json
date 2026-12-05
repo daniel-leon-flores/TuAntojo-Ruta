@@ -1,0 +1,24 @@
+{
+  "id": "./",
+  "name": "TuAntojo Ruta – Preventa y Auditoría",
+  "short_name": "TuAntojo",
+  "description": "Pedidos, auditoría de exhibidores y evidencia de visita para preventistas de TuAntojo, incluso sin conexión.",
+  "lang": "es-MX",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#C2185B",
+  "background_color": "#FFF8EF",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "./img/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./img/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./img/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "./img/screenshots/wide.png", "sizes": "1280x720", "type": "image/png", "form_factor": "wide", "label": "Panel de TuAntojo Ruta en computadora" },
+    { "src": "./img/screenshots/narrow.png", "sizes": "720x1280", "type": "image/png", "form_factor": "narrow", "label": "TuAntojo Ruta en el teléfono del preventista" }
+  ]
+}

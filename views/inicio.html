@@ -1,0 +1,34 @@
+<!-- Vista: Inicio · Integrante 1 · controlador: js/vistas/inicio.js -->
+<section class="vista" data-vista="inicio">
+  <h1>¡Hola! 👋</h1>
+  <p class="vista-subtitulo">¿Cómo vas a usar TuAntojo Ruta en este dispositivo?</p>
+
+  <div class="selector-rol" role="group" aria-label="Elige tu rol">
+    <button class="opcion-rol" type="button" data-rol="preventista" aria-pressed="false">
+      <span class="icono-rol" aria-hidden="true">🛵</span>
+      <span><strong>Preventista</strong><small>Visito tiendas, levanto pedidos y audito exhibidores.</small></span>
+    </button>
+    <button class="opcion-rol" type="button" data-rol="supervisor" aria-pressed="false">
+      <span class="icono-rol" aria-hidden="true">📊</span>
+      <span><strong>Supervisor / Almacén</strong><small>Reviso las visitas del día y consolido pedidos.</small></span>
+    </button>
+  </div>
+
+  <h2 id="titulo-accesos" style="margin-top: 24px" hidden>Accesos rápidos</h2>
+  <div id="accesos-rapidos" class="rejilla"></div>
+
+  <div class="tarjeta" style="margin-top: 24px">
+    <h2>Instala la app</h2>
+    <p id="inicio-estado-instalacion">Instálala para abrirla desde tu pantalla de inicio y trabajar sin señal.</p>
+    <button id="inicio-btn-instalar" class="boton boton-secundario" type="button">¿Cómo instalar?</button>
+  </div>
+
+  <div class="tarjeta">
+    <h2>Estado de la app</h2>
+    <dl class="lista-datos">
+      <dt>Versión</dt><dd id="inicio-version">—</dd>
+      <dt>Modo sin conexión</dt><dd id="inicio-offline">Verificando…</dd>
+      <dt>Preventista</dt><dd id="inicio-preventista">—</dd>
+    </dl>
+  </div>
+</section>

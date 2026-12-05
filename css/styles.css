@@ -1,0 +1,298 @@
+/**
+ * Módulo: Estilos de la app (mobile-first)
+ * Responsable: Integrante 1 – App Shell
+ * Propósito: Identidad "dulce mexicano", botones grandes para uso en campo y alto contraste.
+ *            Primero se diseña para teléfono; las @media agregan ajustes para pantallas grandes.
+ *            Los demás integrantes pueden reutilizar las clases: .tarjeta, .boton, .chip, .alerta,
+ *            .lista-datos, .barra-progreso, .tabla, .rejilla.
+ * Requisitos que cubre: Sección 6 de CLAUDE.md (interfaz), 4.A (App Shell)
+ */
+
+/* ===================== Variables (paleta y medidas) ===================== */
+:root {
+  --rosa: #C2185B;            /* rosa mexicano: color principal */
+  --rosa-oscuro: #8E0F43;
+  --rosa-claro: #FCE4EC;
+  --amarillo: #FFB300;        /* cempasúchil */
+  --amarillo-claro: #FFF3D6;
+  --cafe: #6B3A1E;            /* tamarindo / piloncillo */
+  --verde: #2E7D32;
+  --verde-claro: #E3F2E5;
+  --rojo: #C62828;
+  --rojo-claro: #FDE7E7;
+  --fondo: #FFF8EF;           /* crema */
+  --superficie: #FFFFFF;
+  --texto: #2B1B12;
+  --texto-suave: #6B5A4E;
+  --borde: #EADED2;
+
+  --radio: 14px;
+  --sombra: 0 2px 8px rgba(43, 27, 18, 0.08);
+  --alto-barra: 60px;
+  --alto-nav: 68px;
+  --fuente: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* ===================== Base ===================== */
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--fuente);
+  font-size: 17px;              /* un poco más grande: se usa en la calle, con sol */
+  line-height: 1.45;
+  color: var(--texto);
+  background: var(--fondo);
+  /* espacio para la navegación fija y la zona segura del iPhone */
+  padding-bottom: calc(var(--alto-nav) + env(safe-area-inset-bottom));
+}
+
+h1, h2, h3 { line-height: 1.2; margin: 0 0 0.5em; }
+h1 { font-size: 1.55rem; }
+h2 { font-size: 1.2rem; }
+h3 { font-size: 1.05rem; }
+p { margin: 0 0 0.75em; }
+a { color: var(--rosa-oscuro); }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+
+:focus-visible { outline: 3px solid var(--amarillo); outline-offset: 2px; }
+
+.saltar-contenido {
+  position: absolute; left: -9999px; top: 0;
+  background: var(--texto); color: #fff; padding: 8px 12px; z-index: 100;
+}
+.saltar-contenido:focus { left: 8px; top: 8px; }
+
+.solo-lectores {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ===================== Barra superior ===================== */
+.barra-superior {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: var(--alto-barra);
+  padding: 8px 12px;
+  padding-top: calc(8px + env(safe-area-inset-top));
+  background: var(--rosa);
+  color: #fff;
+  box-shadow: var(--sombra);
+}
+
+.marca { display: flex; align-items: center; gap: 8px; color: #fff; text-decoration: none; }
+.marca img { border-radius: 10px; }
+.marca-texto { font-size: 1.05rem; white-space: nowrap; }
+
+.barra-estado { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* ===================== Chips ===================== */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  font-size: 0.85rem; font-weight: 600;
+  background: rgba(255, 255, 255, 0.18); color: #fff;
+  text-decoration: none; white-space: nowrap;
+}
+.chip .punto { width: 10px; height: 10px; border-radius: 50%; background: #ccc; }
+.chip-conexion.en-linea .punto { background: #7CFC9A; }
+.chip-conexion.sin-conexion { background: var(--amarillo); color: var(--texto); }
+.chip-conexion.sin-conexion .punto { background: var(--rojo); }
+.chip-pendientes { background: var(--amarillo); color: var(--texto); }
+
+/* Chips dentro de tarjetas (fondo claro) */
+.chip-ok { background: var(--verde-claro); color: var(--verde); }
+.chip-aviso { background: var(--amarillo-claro); color: var(--cafe); }
+.chip-error { background: var(--rojo-claro); color: var(--rojo); }
+.chip-neutro { background: var(--borde); color: var(--texto); }
+
+/* ===================== Botones (mínimo 48 px de alto: dedos, no ratón) ===================== */
+.boton {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 48px; padding: 10px 18px;
+  border: 2px solid transparent; border-radius: 12px;
+  font: inherit; font-weight: 700; cursor: pointer;
+  text-decoration: none; text-align: center;
+}
+.boton:disabled { opacity: 0.5; cursor: not-allowed; }
+.boton-primario { background: var(--rosa); color: #fff; }
+.boton-primario:hover:not(:disabled) { background: var(--rosa-oscuro); }
+.boton-secundario { background: var(--superficie); color: var(--rosa-oscuro); border-color: var(--rosa); }
+.boton-peligro { background: var(--rojo); color: #fff; }
+.boton-claro { background: #fff; color: var(--rosa-oscuro); }
+.boton-bloque { display: flex; width: 100%; }
+.boton-instalar { min-height: 36px; padding: 4px 12px; background: var(--amarillo); color: var(--texto); font-size: 0.9rem; }
+
+.boton-cerrar {
+  position: absolute; top: 8px; right: 8px;
+  width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: transparent; font-size: 1.6rem; line-height: 1; cursor: pointer; color: inherit;
+}
+
+/* ===================== Contenido y vistas ===================== */
+.contenido {
+  max-width: 960px; margin: 0 auto; padding: 16px;
+  outline: none;
+}
+.cargando-vista { padding: 40px 0; text-align: center; color: var(--texto-suave); }
+
+.vista > h1:focus { outline: none; }
+.vista-subtitulo { color: var(--texto-suave); margin-top: -4px; }
+
+.tarjeta {
+  position: relative;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: var(--sombra);
+}
+.tarjeta-destacada { border-left: 6px solid var(--rosa); }
+.tarjeta-construccion { border: 2px dashed var(--amarillo); background: var(--amarillo-claro); box-shadow: none; }
+.tarjeta-construccion ul { margin: 0.5em 0 0; padding-left: 1.2em; }
+
+.rejilla { display: grid; gap: 12px; grid-template-columns: 1fr; }
+
+.acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+
+/* ===================== Selector de rol ===================== */
+.selector-rol { display: grid; gap: 12px; grid-template-columns: 1fr; }
+.opcion-rol {
+  display: flex; align-items: center; gap: 14px;
+  width: 100%; min-height: 84px; padding: 14px 16px;
+  border: 2px solid var(--borde); border-radius: var(--radio);
+  background: var(--superficie); color: var(--texto);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.opcion-rol[aria-pressed="true"] { border-color: var(--rosa); background: var(--rosa-claro); }
+.opcion-rol .icono-rol { font-size: 2rem; }
+.opcion-rol strong { display: block; font-size: 1.1rem; }
+.opcion-rol small { color: var(--texto-suave); }
+
+/* Accesos rápidos */
+.acceso {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; min-height: 64px;
+  border-radius: var(--radio); background: var(--superficie);
+  border: 1px solid var(--borde); box-shadow: var(--sombra);
+  color: var(--texto); text-decoration: none; font-weight: 700;
+}
+.acceso .icono { font-size: 1.6rem; }
+.acceso small { display: block; font-weight: 400; color: var(--texto-suave); }
+
+/* ===================== Listas de datos, tablas y progreso ===================== */
+.lista-datos { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; }
+.lista-datos dt { color: var(--texto-suave); }
+.lista-datos dd { margin: 0; font-weight: 600; text-align: right; }
+
+.tabla-contenedor { overflow-x: auto; }
+.tabla { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.tabla th, .tabla td { padding: 8px 6px; border-bottom: 1px solid var(--borde); text-align: left; }
+.tabla th { color: var(--texto-suave); font-weight: 600; }
+.tabla .numero { text-align: right; font-variant-numeric: tabular-nums; }
+
+.barra-progreso {
+  height: 18px; border-radius: 999px; background: var(--borde); overflow: hidden; margin: 8px 0;
+}
+.barra-progreso-relleno {
+  height: 100%; width: 0; background: var(--verde);
+  transition: width 0.4s ease;
+}
+.barra-progreso-relleno.aviso { background: var(--amarillo); }
+.barra-progreso-relleno.peligro { background: var(--rojo); }
+
+/* ===================== Alertas ===================== */
+.alerta { padding: 12px 14px; border-radius: 12px; margin: 10px 0; font-weight: 600; }
+.alerta-info { background: var(--rosa-claro); color: var(--rosa-oscuro); }
+.alerta-aviso { background: var(--amarillo-claro); color: var(--cafe); }
+.alerta-error { background: var(--rojo-claro); color: var(--rojo); }
+.alerta-ok { background: var(--verde-claro); color: var(--verde); }
+
+/* ===================== Banner de actualización ===================== */
+.banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 16px;
+}
+.banner-actualizacion { background: var(--cafe); color: #fff; font-weight: 600; }
+
+/* ===================== Tarjeta de instalación iOS ===================== */
+.tarjeta-ios {
+  margin: 12px 16px 0; padding-right: 48px;
+  border-left: 6px solid var(--amarillo);
+}
+.pasos-ios { margin: 0; padding-left: 1.3em; }
+.pasos-ios li { margin-bottom: 8px; }
+.icono-compartir { vertical-align: middle; color: #007AFF; }
+
+/* ===================== Navegación inferior ===================== */
+.navegacion {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: flex; justify-content: space-around;
+  min-height: var(--alto-nav);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--superficie);
+  border-top: 1px solid var(--borde);
+  box-shadow: 0 -2px 8px rgba(43, 27, 18, 0.06);
+}
+.navegacion a {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: var(--alto-nav); padding: 6px 2px;
+  color: var(--texto-suave); text-decoration: none; font-size: 0.78rem; font-weight: 600;
+}
+.navegacion a .icono { font-size: 1.4rem; line-height: 1; }
+.navegacion a[aria-current="page"] { color: var(--rosa); }
+.navegacion a[aria-current="page"] .icono { transform: scale(1.1); }
+
+/* ===================== Toasts ===================== */
+.toasts {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(var(--alto-nav) + 12px + env(safe-area-inset-bottom));
+  z-index: 50; display: flex; flex-direction: column; gap: 8px;
+  width: min(92vw, 420px);
+  pointer-events: none;
+}
+.toast {
+  padding: 12px 16px; border-radius: 12px;
+  background: var(--texto); color: #fff; font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  animation: toast-entrada 0.25s ease-out;
+}
+.toast-ok { background: var(--verde); }
+.toast-aviso { background: var(--amarillo); color: var(--texto); }
+.toast-error { background: var(--rojo); }
+@keyframes toast-entrada { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* ===================== Modal ===================== */
+.modal-fondo {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(43, 27, 18, 0.55);
+}
+.modal {
+  width: min(100%, 440px);
+  background: var(--superficie); border-radius: var(--radio);
+  padding: 20px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+.modal-acciones { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+
+/* ===================== Movimiento reducido ===================== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ===================== Pantallas medianas y grandes ===================== */
+@media (min-width: 640px) {
+  .selector-rol { grid-template-columns: 1fr 1fr; }
+  .rejilla { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (min-width: 960px) {
+  .rejilla { grid-template-columns: repeat(3, 1fr); }
+  /* En laptop la navegación se centra y no ocupa todo el ancho */
+  .navegacion { left: 50%; right: auto; transform: translateX(-50%); width: 720px; border-radius: 16px 16px 0 0; }
+}

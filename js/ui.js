@@ -1,0 +1,91 @@
+/**
+ * Módulo: Componentes de interfaz compartidos (self.UI)
+ * Responsable: Integrante 1 – App Shell
+ * Propósito: Avisos (toasts) y ventana de confirmación propios, porque el proyecto NO usa
+ *            alert() ni confirm() nativos (bloquean la página y se ven distinto en cada sistema).
+ *            Cualquier integrante los usa así:
+ *              UI.toast('Visita guardada', 'ok');
+ *              UI.confirmar({ titulo: '¿Purgar?', mensaje: '...', textoAceptar: 'Purgar', peligro: true })
+ *                .then(function (acepto) { if (acepto) { ... } });
+ * Requisitos que cubre: Sección 6 de CLAUDE.md (sin alert/confirm nativos)
+ */
+(function (raiz) {
+  'use strict';
+
+  var DURACION_TOAST_MS = 3500;
+
+  /** Escapa texto antes de insertarlo como HTML (evita inyección de código). */
+  function escaparHtml(texto) {
+    return String(texto === undefined || texto === null ? '' : texto)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Muestra un aviso temporal.
+   * @param {string} mensaje
+   * @param {'info'|'ok'|'aviso'|'error'} [tipo]
+   * @param {number} [duracionMs]
+   */
+  function toast(mensaje, tipo, duracionMs) {
+    var contenedor = document.getElementById('toasts');
+    if (!contenedor) { return; }
+    var elemento = document.createElement('div');
+    elemento.className = 'toast toast-' + (tipo || 'info');
+    elemento.setAttribute('role', tipo === 'error' ? 'alert' : 'status');
+    elemento.textContent = mensaje;
+    contenedor.appendChild(elemento);
+    setTimeout(function () {
+      if (elemento.parentNode) { elemento.parentNode.removeChild(elemento); }
+    }, duracionMs || DURACION_TOAST_MS);
+  }
+
+  /**
+   * Ventana de confirmación. Regresa una promesa que resuelve true (Aceptar) o false (Cancelar / Esc).
+   * @param {{titulo: string, mensaje: string, textoAceptar?: string, textoCancelar?: string, peligro?: boolean}} opciones
+   */
+  function confirmar(opciones) {
+    var o = opciones || {};
+    var fondo = document.getElementById('modal');
+    var titulo = document.getElementById('modal-titulo');
+    var mensaje = document.getElementById('modal-mensaje');
+    var aceptar = document.getElementById('modal-aceptar');
+    var cancelar = document.getElementById('modal-cancelar');
+    var enfoqueAnterior = document.activeElement;
+
+    return new Promise(function (resolve) {
+      titulo.textContent = o.titulo || '¿Confirmar?';
+      mensaje.textContent = o.mensaje || '';
+      aceptar.textContent = o.textoAceptar || 'Aceptar';
+      cancelar.textContent = o.textoCancelar || 'Cancelar';
+      aceptar.className = 'boton ' + (o.peligro ? 'boton-peligro' : 'boton-primario');
+      fondo.hidden = false;
+      cancelar.focus();
+
+      function cerrar(resultado) {
+        fondo.hidden = true;
+        aceptar.removeEventListener('click', alAceptar);
+        cancelar.removeEventListener('click', alCancelar);
+        document.removeEventListener('keydown', alTeclado);
+        fondo.removeEventListener('click', alClicFondo);
+        if (enfoqueAnterior && enfoqueAnterior.focus) { enfoqueAnterior.focus(); }
+        resolve(resultado);
+      }
+      function alAceptar() { cerrar(true); }
+      function alCancelar() { cerrar(false); }
+      function alTeclado(evento) { if (evento.key === 'Escape') { cerrar(false); } }
+      function alClicFondo(evento) { if (evento.target === fondo) { cerrar(false); } }
+
+      aceptar.addEventListener('click', alAceptar);
+      cancelar.addEventListener('click', alCancelar);
+      document.addEventListener('keydown', alTeclado);
+      fondo.addEventListener('click', alClicFondo);
+    });
+  }
+
+  raiz.UI = {
+    escaparHtml: escaparHtml,
+    toast: toast,
+    confirmar: confirmar
+  };
+})(self);

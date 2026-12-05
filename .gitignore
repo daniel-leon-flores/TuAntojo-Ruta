@@ -1,0 +1,7 @@
+# Datos generados por el backend en tiempo de ejecución (la semilla sí se versiona)
+backend/data/db.json
+backend/data/*.tmp
+
+node_modules/
+.DS_Store
+Thumbs.db

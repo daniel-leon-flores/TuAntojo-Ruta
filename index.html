@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<!--
+  Módulo: App Shell (index.html)
+  Responsable: Integrante 1 – Arquitectura base, Cache API e instalabilidad
+  Propósito: Estructura fija de la app (barra superior, contenedor de vistas, navegación, avisos).
+             Se precachea en el Service Worker, así la app abre aunque no haya red.
+             El contenido de cada pantalla vive en ./views/*.html y lo carga js/app.js.
+  Requisitos que cubre: 4.A (manifest, apple-touch-icon, metas iOS/Android), 4.B (App Shell), Restricción 3 (rutas ./)
+-->
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TuAntojo Ruta</title>
+  <meta name="description" content="Preventa, logística y auditoría de punto de venta de TuAntojo, con trabajo sin conexión.">
+
+  <!-- PWA: manifest y color de la barra del sistema (Android) -->
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#C2185B">
+  <link rel="icon" type="image/png" href="./img/icons/icon-192.png">
+
+  <!-- Android / Chrome -->
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <!-- iOS / Safari: ícono de la pantalla de inicio (180x180) y modo pantalla completa -->
+  <link rel="apple-touch-icon" href="./img/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TuAntojo">
+
+  <link rel="stylesheet" href="./css/styles.css">
+
+  <!--
+    Scripts clásicos con defer (NUNCA módulos ES): se ejecutan en orden después de leer el HTML.
+    config.js y utilidades.js también se cargan en el Service Worker con importScripts().
+    Cada integrante agrega aquí sus archivos ANTES de app.js, y también en ARCHIVOS_APP_SHELL de sw.js
+    (node tools/verificar-rutas.js avisa si falta alguno).
+  -->
+  <script src="./js/config.js" defer></script>
+  <script src="./js/utilidades.js" defer></script>
+  <script src="./js/ui.js" defer></script>
+  <script src="./js/instalacion.js" defer></script>
+  <!-- Fase 2 (Integrante 2): ./js/db-helper.js, ./js/sync-core.js -->
+  <!-- Fase 3 (Integrante 4): ./js/reglas-negocio.js -->
+  <!-- Fase 4 (Integrante 3): ./js/sync-cliente.js, ./js/geo-helper.js, ./js/camera-helper.js -->
+  <script src="./js/vistas/inicio.js" defer></script>
+  <script src="./js/vistas/almacenamiento.js" defer></script>
+  <script src="./js/app.js" defer></script>
+</head>
+<body>
+  <a class="saltar-contenido" href="#contenido">Saltar al contenido</a>
+
+  <!-- ============ Barra superior ============ -->
+  <header class="barra-superior">
+    <a class="marca" href="#/inicio" aria-label="TuAntojo Ruta, ir al inicio">
+      <img src="./img/icons/icon-192.png" alt="" width="36" height="36">
+      <span class="marca-texto">TuAntojo <strong>Ruta</strong></span>
+    </a>
+
+    <div class="barra-estado">
+      <!-- Estado de conexión: lo actualiza app.js con los eventos online/offline -->
+      <span id="estado-conexion" class="chip chip-conexion" role="status" aria-live="polite">
+        <span class="punto" aria-hidden="true"></span><span class="chip-texto">Verificando…</span>
+      </span>
+
+      <!-- Visitas pendientes de sincronizar (Fases 2 y 4 lo alimentan) -->
+      <a id="contador-pendientes" class="chip chip-pendientes" href="#/bitacora" hidden
+         aria-label="Visitas pendientes de sincronizar">
+        <span aria-hidden="true">⏳</span> <span class="chip-numero">0</span>
+      </a>
+
+      <!-- Botón propio de instalación (Android/Chrome), visible solo tras beforeinstallprompt -->
+      <button id="btn-instalar" class="boton boton-instalar" type="button" hidden>
+        <span aria-hidden="true">⬇</span> Instalar app
+      </button>
+    </div>
+  </header>
+
+  <!-- ============ Aviso de nueva versión del Service Worker ============ -->
+  <div id="banner-actualizacion" class="banner banner-actualizacion" role="alert" hidden>
+    <span>Hay una nueva versión de TuAntojo Ruta.</span>
+    <button id="btn-actualizar" class="boton boton-claro" type="button">Actualizar ahora</button>
+  </div>
+
+  <!-- ============ Instrucciones de instalación para iPhone / iPad ============ -->
+  <section id="tarjeta-ios" class="tarjeta tarjeta-ios" hidden aria-labelledby="titulo-ios">
+    <button id="btn-cerrar-ios" class="boton-cerrar" type="button" aria-label="Cerrar instrucciones">×</button>
+    <h2 id="titulo-ios">Instala TuAntojo en tu iPhone</h2>
+    <ol class="pasos-ios">
+      <li>
+        Toca el botón <strong>Compartir</strong>
+        <svg class="icono-compartir" viewBox="0 0 24 24" width="22" height="22" aria-label="ícono Compartir">
+          <path d="M12 3v12M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        en la barra de Safari.
+      </li>
+      <li>Desliza y elige <strong>“Agregar a pantalla de inicio”</strong> <span aria-hidden="true">➕</span>.</li>
+      <li>Toca <strong>Agregar</strong>. Abre la app desde el ícono para trabajar sin conexión.</li>
+    </ol>
+  </section>
+
+  <!-- ============ Contenedor de vistas (lo llena el router de app.js) ============ -->
+  <main id="contenido" class="contenido" tabindex="-1" aria-live="polite">
+    <div class="cargando-vista" role="status">Cargando…</div>
+    <noscript>
+      <p class="tarjeta">TuAntojo Ruta necesita JavaScript activado para funcionar.</p>
+    </noscript>
+  </main>
+
+  <!-- ============ Navegación inferior (la arma app.js según el rol) ============ -->
+  <nav id="navegacion" class="navegacion" aria-label="Secciones"></nav>
+
+  <!-- ============ Avisos (toasts) y modal propios (sin alert/confirm) ============ -->
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+  <div id="modal" class="modal-fondo" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo" aria-describedby="modal-mensaje">
+      <h2 id="modal-titulo"></h2>
+      <p id="modal-mensaje"></p>
+      <div class="modal-acciones">
+        <button id="modal-cancelar" class="boton boton-secundario" type="button">Cancelar</button>
+        <button id="modal-aceptar" class="boton boton-primario" type="button">Aceptar</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
