@@ -11,7 +11,8 @@ mexicanos). 100 % JavaScript vanilla, sin `async/await`, publicada en GitHub Pag
 | Documento | Contenido |
 |---|---|
 | [Enunciado del proyecto](docs/TuAntojo%20Ruta%20%E2%80%93%20Plataforma%20PWA%20de%20Preventa%2C%20Log%C3%ADst%20a04d171ba493822b9b1181a89396d199.md) | Problema, módulos por integrante, entidades, reglas RN-01…RN-07, requisitos técnicos y protocolo de defensa |
-| [CLAUDE.md](CLAUDE.md) | Reglas permanentes del proyecto: restricciones no negociables, arquitectura y modelo de datos |
+| [AGENTS.md](AGENTS.md) | Reglas permanentes del proyecto: restricciones no negociables, arquitectura y modelo de datos (fuente única para cualquier agente de código) |
+| [CLAUDE.md](CLAUDE.md) | Puente para Claude Code: solo importa `AGENTS.md` con `@AGENTS.md`; no lleva reglas propias |
 | [docs/PROMPTS.md](docs/PROMPTS.md) | Guía de prompts por fase (0 a 7) y reparto de trabajo entre integrantes |
 | [docs/plan-fase0.md](docs/plan-fase0.md) | Matriz de trazabilidad requisito → archivo, ambigüedades y decisiones, plan por fases |
 | [backend/README.md](backend/README.md) | Endpoints del servidor REST y cómo desplegarlo con HTTPS |

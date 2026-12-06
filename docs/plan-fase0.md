@@ -75,7 +75,7 @@ Semilla del servidor: `backend/data/seed.json` (9 tiendas, 40 productos).
 
 ## 2. Ambigüedades detectadas y decisión propuesta
 
-(Se suman a las ya documentadas en `CLAUDE.md`.)
+(Se suman a las ya documentadas en `AGENTS.md`.)
 
 1. **Perfiles sin autenticación.** El enunciado pide dos perfiles, no login. → Selector de rol guardado en
    `localStorage` (`ta-rol`); el `idPreventista` viene de `CONFIG.ID_PREVENTISTA_PREDETERMINADO` (editable después).

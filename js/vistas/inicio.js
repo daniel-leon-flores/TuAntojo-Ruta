@@ -3,12 +3,12 @@
  * Responsable: Integrante 1 – App Shell
  * Propósito: Selector de rol (Preventista / Supervisor), accesos rápidos según el rol,
  *            ayuda de instalación (Android: botón; iOS: instrucciones) y estado de la app.
- * Requisitos que cubre: Sección 6 de CLAUDE.md (selector de rol), 4.A (instalación)
+ * Requisitos que cubre: Sección 6 de AGENTS.md (selector de rol), 4.A (instalación)
  */
 (function (raiz) {
   'use strict';
 
-  var ACCESOS = {
+  const ACCESOS = {
     preventista: [
       { ruta: 'visita', icono: '📍', titulo: 'Nueva visita', detalle: 'GPS, pedido y foto del exhibidor' },
       { ruta: 'bitacora', icono: '📋', titulo: 'Mi bitácora', detalle: 'Visitas pendientes y sincronizadas' },
@@ -21,17 +21,17 @@
     ]
   };
 
-  var contenedor = null;
-  var cancelarSuscripcion = null;
+  let contenedor = null;
+  let cancelarSuscripcion = null;
 
   function pintarRol() {
-    var rol = raiz.App.obtenerRol();
-    var botones = contenedor.querySelectorAll('.opcion-rol');
+    const rol = raiz.App.obtenerRol();
+    const botones = contenedor.querySelectorAll('.opcion-rol');
     Array.prototype.forEach.call(botones, function (boton) {
       boton.setAttribute('aria-pressed', String(boton.getAttribute('data-rol') === rol));
     });
 
-    var accesos = rol ? ACCESOS[rol] : [];
+    const accesos = rol ? ACCESOS[rol] : [];
     contenedor.querySelector('#titulo-accesos').hidden = accesos.length === 0;
     contenedor.querySelector('#accesos-rapidos').innerHTML = accesos.map(function (a) {
       return '<a class="acceso" href="#/' + a.ruta + '"><span class="icono" aria-hidden="true">' + a.icono + '</span>' +
@@ -40,8 +40,8 @@
   }
 
   function pintarInstalacion() {
-    var texto = contenedor.querySelector('#inicio-estado-instalacion');
-    var boton = contenedor.querySelector('#inicio-btn-instalar');
+    const texto = contenedor.querySelector('#inicio-estado-instalacion');
+    const boton = contenedor.querySelector('#inicio-btn-instalar');
     if (raiz.Instalacion.esStandalone()) {
       texto.textContent = '✅ Ya estás usando la app instalada.';
       boton.hidden = true;
@@ -65,7 +65,7 @@
   function pintarEstado() {
     contenedor.querySelector('#inicio-version').textContent = raiz.CONFIG.APP_VERSION;
     contenedor.querySelector('#inicio-preventista').textContent = raiz.App.obtenerIdPreventista();
-    var offline = contenedor.querySelector('#inicio-offline');
+    const offline = contenedor.querySelector('#inicio-offline');
     if (!('serviceWorker' in raiz.navigator)) {
       offline.textContent = 'No disponible en este navegador';
       return;
@@ -82,7 +82,7 @@
     montar: function (elemento) {
       contenedor = elemento;
       contenedor.querySelector('.selector-rol').addEventListener('click', function (evento) {
-        var boton = evento.target.closest('.opcion-rol');
+        const boton = evento.target.closest('.opcion-rol');
         if (!boton) { return; }
         raiz.App.cambiarRol(boton.getAttribute('data-rol')); // emite ROL_CAMBIADO → pintarRol()
         raiz.UI.toast('Rol: ' + (boton.getAttribute('data-rol') === 'preventista' ? 'Preventista' : 'Supervisor'), 'ok');

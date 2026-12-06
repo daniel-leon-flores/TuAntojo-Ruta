@@ -11,15 +11,15 @@
  */
 'use strict';
 
-var fs = require('fs');
-var path = require('path');
+const fs = require('fs');
+const path = require('path');
 
-var RAIZ = path.join(__dirname, '..');
-var SEMILLA = path.join(RAIZ, 'backend', 'data', 'seed.json');
-var DIR_SALIDA = path.join(RAIZ, 'img', 'productos');
+const RAIZ = path.join(__dirname, '..');
+const SEMILLA = path.join(RAIZ, 'backend', 'data', 'seed.json');
+const DIR_SALIDA = path.join(RAIZ, 'img', 'productos');
 
 // Color principal, color de fondo y figura de cada categoría.
-var CATEGORIAS = {
+const CATEGORIAS = {
   Amaranto:   { color: '#B8860B', fondo: '#FFF4D6', figura: 'barra' },
   Coco:       { color: '#7A5C3E', fondo: '#F6EFE6', figura: 'circulo' },
   Leche:      { color: '#A0522D', fondo: '#FDEBDD', figura: 'cuadro' },
@@ -29,7 +29,7 @@ var CATEGORIAS = {
   Frutas:     { color: '#D9480F', fondo: '#FFE8D9', figura: 'cuadro' },
   Piloncillo: { color: '#6B3E14', fondo: '#F3E6D8', figura: 'cono' }
 };
-var CATEGORIA_POR_DEFECTO = { color: '#C2185B', fondo: '#FFE3EE', figura: 'circulo' };
+const CATEGORIA_POR_DEFECTO = { color: '#C2185B', fondo: '#FFE3EE', figura: 'circulo' };
 
 function escaparXml(texto) {
   return String(texto)
@@ -39,10 +39,10 @@ function escaparXml(texto) {
 
 /** Parte el nombre en renglones de máximo `maximo` caracteres (sin cortar palabras). */
 function partirEnRenglones(texto, maximo) {
-  var renglones = [];
-  var actual = '';
+  const renglones = [];
+  let actual = '';
   texto.split(/\s+/).forEach(function (palabra) {
-    var prueba = actual ? actual + ' ' + palabra : palabra;
+    const prueba = actual ? actual + ' ' + palabra : palabra;
     if (prueba.length > maximo && actual) {
       renglones.push(actual);
       actual = palabra;
@@ -82,10 +82,10 @@ function dibujarFigura(tipo, color) {
 }
 
 function crearSvgProducto(producto) {
-  var estilo = CATEGORIAS[producto.categoria] || CATEGORIA_POR_DEFECTO;
-  var renglones = partirEnRenglones(producto.nombre, 17);
-  var inicioY = 222 - (renglones.length - 1) * 14;
-  var textoNombre = renglones.map(function (renglon, i) {
+  const estilo = CATEGORIAS[producto.categoria] || CATEGORIA_POR_DEFECTO;
+  const renglones = partirEnRenglones(producto.nombre, 17);
+  const inicioY = 222 - (renglones.length - 1) * 14;
+  const textoNombre = renglones.map(function (renglon, i) {
     return '<text x="150" y="' + (inicioY + i * 28) + '" text-anchor="middle" font-size="22" font-weight="700" fill="#2B1B12">' +
       escaparXml(renglon) + '</text>';
   }).join('');
@@ -113,13 +113,13 @@ function crearSvgPlaceholder() {
 }
 
 // ---------------------------------------------------------------------------
-var semilla = JSON.parse(fs.readFileSync(SEMILLA, 'utf8'));
+const semilla = JSON.parse(fs.readFileSync(SEMILLA, 'utf8'));
 fs.mkdirSync(DIR_SALIDA, { recursive: true });
 
-var errores = 0;
+let errores = 0;
 semilla.productos.forEach(function (producto) {
-  var nombreArchivo = producto.sku.toLowerCase() + '.svg';
-  var esperado = './img/productos/' + nombreArchivo;
+  const nombreArchivo = producto.sku.toLowerCase() + '.svg';
+  const esperado = './img/productos/' + nombreArchivo;
   if (producto.imagenUrl !== esperado) {
     console.error('✘ ' + producto.sku + ': imagenUrl debería ser ' + esperado + ' (es ' + producto.imagenUrl + ')');
     errores++;

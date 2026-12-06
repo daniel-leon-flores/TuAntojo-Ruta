@@ -11,8 +11,8 @@
   'use strict';
 
   // ¿La página se sirve desde este mismo equipo? (desarrollo local)
-  var host = (raiz.location && raiz.location.hostname) || '';
-  var esLocal = host === 'localhost' || host === '127.0.0.1';
+  const host = (raiz.location && raiz.location.hostname) || '';
+  const esLocal = host === 'localhost' || host === '127.0.0.1';
 
   // ---------------------------------------------------------------------------
   // Versiones
@@ -20,13 +20,13 @@
   // APP_VERSION: súbela en CADA despliegue. Cambia el nombre de la caché del App Shell
   // (ta-shell-v<versión>), el navegador detecta un Service Worker nuevo y aparece el banner
   // "Nueva versión disponible".
-  var APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.0.0';
 
   // Versión de las cachés de DATOS (catálogos, imágenes, historial). Súbela solo si cambia el
   // formato de lo que se guarda; así los catálogos no se pierden en cada despliegue.
-  var VERSION_CACHES_DATOS = 1;
+  const VERSION_CACHES_DATOS = 1;
 
-  var CONFIG = {
+  const CONFIG = {
     APP_VERSION: APP_VERSION,
     VERSION_CACHES_DATOS: VERSION_CACHES_DATOS,
 

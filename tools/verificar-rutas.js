@@ -18,16 +18,16 @@
  */
 'use strict';
 
-var fs = require('fs');
-var path = require('path');
+const fs = require('fs');
+const path = require('path');
 
-var RAIZ = path.join(__dirname, '..');
-var errores = [];
-var avisos = [];
+const RAIZ = path.join(__dirname, '..');
+const errores = [];
+const avisos = [];
 
 function error(mensaje) { errores.push(mensaje); }
 function existe(rutaRelativa) {
-  var limpia = rutaRelativa.replace(/^\.\//, '').split('#')[0].split('?')[0];
+  const limpia = rutaRelativa.replace(/^\.\//, '').split('#')[0].split('?')[0];
   if (limpia === '') { return fs.existsSync(path.join(RAIZ, 'index.html')); }
   return fs.existsSync(path.join(RAIZ, limpia)) && fs.statSync(path.join(RAIZ, limpia)).isFile();
 }
@@ -39,11 +39,11 @@ function sinComentarios(codigo) {
 }
 
 function listar(carpeta) {
-  var absoluta = path.join(RAIZ, carpeta);
+  const absoluta = path.join(RAIZ, carpeta);
   if (!fs.existsSync(absoluta)) { return []; }
-  var resultado = [];
+  let resultado = [];
   fs.readdirSync(absoluta, { withFileTypes: true }).forEach(function (e) {
-    var relativa = carpeta + '/' + e.name;
+    const relativa = carpeta + '/' + e.name;
     if (e.isDirectory()) { resultado = resultado.concat(listar(relativa)); } else { resultado.push('./' + relativa); }
   });
   return resultado;
@@ -52,14 +52,14 @@ function listar(carpeta) {
 // ---------------------------------------------------------------------------
 // 1 y 2. Precaché de sw.js
 // ---------------------------------------------------------------------------
-var sw = leer('sw.js');
-var bloque = sw.match(/var\s+ARCHIVOS_APP_SHELL\s*=\s*\[([\s\S]*?)\];/);
-var precache = [];
+const sw = leer('sw.js');
+const bloque = sw.match(/const\s+ARCHIVOS_APP_SHELL\s*=\s*\[([\s\S]*?)\];/);
+let precache = [];
 if (!bloque) {
   error('sw.js: no se encontró el arreglo ARCHIVOS_APP_SHELL');
 } else {
   precache = (bloque[1].match(/['"][^'"]+['"]/g) || []).map(function (s) { return s.slice(1, -1); });
-  var vistos = {};
+  const vistos = {};
   precache.forEach(function (ruta) {
     if (ruta.indexOf('./') !== 0) { error('Precaché: "' + ruta + '" debe empezar con "./"'); }
     if (!existe(ruta)) { error('Precaché: "' + ruta + '" NO existe (cache.addAll fallaría y el SW no se instalaría)'); }
@@ -67,7 +67,7 @@ if (!bloque) {
     vistos[ruta] = true;
   });
 
-  var obligatorios = ['./index.html', './manifest.json', './img/placeholder-producto.svg']
+  const obligatorios = ['./index.html', './manifest.json', './img/placeholder-producto.svg']
     .concat(listar('css'), listar('js'), listar('views'), listar('img/icons'));
   obligatorios.forEach(function (ruta) {
     if (!vistos[ruta]) { error('Precaché: falta "' + ruta + '" en ARCHIVOS_APP_SHELL de sw.js (no cargará sin red)'); }
@@ -77,7 +77,7 @@ if (!bloque) {
 // importScripts del SW
 (sinComentarios(sw).match(/importScripts\(([^)]*)\)/g) || []).forEach(function (llamada) {
   (llamada.match(/['"][^'"]+['"]/g) || []).forEach(function (s) {
-    var ruta = s.slice(1, -1);
+    const ruta = s.slice(1, -1);
     if (!existe(ruta)) { error('sw.js importScripts: "' + ruta + '" no existe'); }
   });
 });
@@ -85,16 +85,16 @@ if (!bloque) {
 // ---------------------------------------------------------------------------
 // 3. index.html
 // ---------------------------------------------------------------------------
-var html = leer('index.html');
-var referencias = html.match(/(src|href)="[^"]+"/g) || [];
+const html = leer('index.html');
+const referencias = html.match(/(src|href)="[^"]+"/g) || [];
 referencias.forEach(function (atributo) {
-  var ruta = atributo.replace(/^(src|href)="/, '').replace(/"$/, '');
+  const ruta = atributo.replace(/^(src|href)="/, '').replace(/"$/, '');
   if (ruta.charAt(0) === '#' || /^(https?:|mailto:|data:)/.test(ruta)) { return; }
   if (ruta.indexOf('./') !== 0) { error('index.html: "' + ruta + '" debe ser relativa con "./"'); return; }
   if (!existe(ruta)) { error('index.html: "' + ruta + '" no existe (404)'); }
 });
 (html.match(/<script[^>]*\ssrc="[^"]+"[^>]*>/g) || []).forEach(function (etiqueta) {
-  var ruta = etiqueta.match(/src="([^"]+)"/)[1];
+  const ruta = etiqueta.match(/src="([^"]+)"/)[1];
   if (!/\sdefer\b/.test(etiqueta)) { error('index.html: <script src="' + ruta + '"> debe llevar defer'); }
   if (precache.indexOf(ruta) === -1) { error('index.html carga "' + ruta + '" pero no está en el precaché'); }
 });
@@ -108,13 +108,13 @@ referencias.forEach(function (atributo) {
 // 4. manifest.json
 // ---------------------------------------------------------------------------
 function dimensionesPNG(rutaRelativa) {
-  var datos = fs.readFileSync(path.join(RAIZ, rutaRelativa.replace(/^\.\//, '')));
-  var firma = '89504e470d0a1a0a';
+  const datos = fs.readFileSync(path.join(RAIZ, rutaRelativa.replace(/^\.\//, '')));
+  const firma = '89504e470d0a1a0a';
   if (datos.slice(0, 8).toString('hex') !== firma) { return null; }
   return datos.readUInt32BE(16) + 'x' + datos.readUInt32BE(20);
 }
 
-var manifest = JSON.parse(leer('manifest.json'));
+const manifest = JSON.parse(leer('manifest.json'));
 ['id', 'name', 'short_name', 'description', 'lang', 'start_url', 'scope', 'display', 'theme_color',
   'background_color', 'icons', 'screenshots'].forEach(function (campo) {
   if (!manifest[campo]) { error('manifest.json: falta "' + campo + '"'); }
@@ -126,7 +126,7 @@ if (manifest.scope !== './') { error('manifest.json: scope debe ser "./"'); }
 function revisarImagenes(lista, etiqueta) {
   (lista || []).forEach(function (img) {
     if (!existe(img.src)) { error('manifest ' + etiqueta + ': "' + img.src + '" no existe'); return; }
-    var real = dimensionesPNG(img.src);
+    const real = dimensionesPNG(img.src);
     if (!real) { error('manifest ' + etiqueta + ': "' + img.src + '" no es un PNG real'); return; }
     if (real !== img.sizes) {
       error('manifest ' + etiqueta + ': "' + img.src + '" declara ' + img.sizes + ' pero mide ' + real);
@@ -136,7 +136,7 @@ function revisarImagenes(lista, etiqueta) {
 revisarImagenes(manifest.icons, 'icons');
 revisarImagenes(manifest.screenshots, 'screenshots');
 
-var tamanosAny = (manifest.icons || []).filter(function (i) { return (i.purpose || 'any').indexOf('any') !== -1; })
+const tamanosAny = (manifest.icons || []).filter(function (i) { return (i.purpose || 'any').indexOf('any') !== -1; })
   .map(function (i) { return i.sizes; });
 ['192x192', '512x512'].forEach(function (t) {
   if (tamanosAny.indexOf(t) === -1) { error('manifest.json: falta ícono ' + t + ' con purpose "any"'); }
@@ -149,7 +149,7 @@ if (!(manifest.icons || []).some(function (i) { return (i.purpose || '').indexOf
     error('manifest.json: falta una captura con form_factor "' + formato + '"');
   }
 });
-var appleIcon = (html.match(/rel="apple-touch-icon" href="([^"]+)"/) || [])[1];
+const appleIcon = (html.match(/rel="apple-touch-icon" href="([^"]+)"/) || [])[1];
 if (appleIcon && existe(appleIcon) && dimensionesPNG(appleIcon) !== '180x180') {
   avisos.push('apple-touch-icon debería medir 180x180 (mide ' + dimensionesPNG(appleIcon) + ')');
 }
@@ -157,12 +157,12 @@ if (appleIcon && existe(appleIcon) && dimensionesPNG(appleIcon) !== '180x180') {
 // ---------------------------------------------------------------------------
 // 5. Cadenas './algo.ext' en JS y HTML del frontend
 // ---------------------------------------------------------------------------
-var archivosFrontend = ['./index.html', './sw.js'].concat(listar('js'), listar('views'))
+const archivosFrontend = ['./index.html', './sw.js'].concat(listar('js'), listar('views'))
   .filter(function (r) { return /\.(js|html)$/.test(r); });
 archivosFrontend.forEach(function (archivo) {
-  var contenido = sinComentarios(leer(archivo.replace(/^\.\//, '')));
+  const contenido = sinComentarios(leer(archivo.replace(/^\.\//, '')));
   (contenido.match(/['"]\.\/[^'"\s]+\.(html|js|css|json|png|svg|jpg)['"]/g) || []).forEach(function (s) {
-    var ruta = s.slice(1, -1);
+    const ruta = s.slice(1, -1);
     if (!existe(ruta)) { error(archivo + ': referencia a "' + ruta + '" que no existe'); }
   });
 });
@@ -170,7 +170,7 @@ archivosFrontend.forEach(function (archivo) {
 // ---------------------------------------------------------------------------
 // 6. Imágenes del catálogo semilla
 // ---------------------------------------------------------------------------
-var semilla = JSON.parse(leer('backend/data/seed.json'));
+const semilla = JSON.parse(leer('backend/data/seed.json'));
 (semilla.productos || []).forEach(function (p) {
   if (!existe(p.imagenUrl)) { error('seed.json: ' + p.sku + ' imagenUrl "' + p.imagenUrl + '" no existe'); }
 });
