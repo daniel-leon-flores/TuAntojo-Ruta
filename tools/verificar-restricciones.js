@@ -2,7 +2,7 @@
  * Módulo: Verificador de restricciones no negociables
  * Responsable: Equipo (creado en la Fase 0)
  * Propósito: Recorre el repositorio y FALLA (código de salida 1) si encuentra algo que viole las
- *            restricciones del enunciado (CLAUDE.md, sección 1). Se ejecuta al terminar cada fase.
+ *            restricciones del enunciado (AGENTS.md, sección 1). Se ejecuta al terminar cada fase.
  * Requisitos que cubre: Restricción 1 (vanilla), Restricción 2 (asincronía solo con promesas),
  *                       Restricción 3 (rutas relativas para GitHub Pages)
  *

@@ -9,7 +9,7 @@
  *   4. Canal de mensajes con el Service Worker (postMessage en ambos sentidos).
  *   5. Indicador de conexión y contador de visitas pendientes en la barra superior.
  * Requisitos que cubre: 4.A (App Shell), 4.B (registro del SW, actualización), 4.C (postMessage),
- *                       Sección 6 de CLAUDE.md (rol, barra superior, router)
+ *                       Sección 6 de AGENTS.md (rol, barra superior, router)
  *
  * Cómo agrega su pantalla otro integrante:
  *   - Crea views/<nombre>.html (solo el fragmento, sin <html>/<head>).
@@ -299,7 +299,7 @@
   // ===========================================================================
   var avisosCatalogoMostrados = {};
 
-  /** SW → página. Los tipos están documentados en CLAUDE.md 5.C. */
+  /** SW → página. Los tipos están documentados en AGENTS.md 5.C. */
   function recibirMensajeSW(datos) {
     if (datos.tipo === 'CATALOGO_DESACTUALIZADO' && !avisosCatalogoMostrados[datos.recurso]) {
       avisosCatalogoMostrados[datos.recurso] = true;

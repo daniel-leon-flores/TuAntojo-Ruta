@@ -3,7 +3,7 @@
  * Responsable: Integrante 1 – App Shell
  * Propósito: Selector de rol (Preventista / Supervisor), accesos rápidos según el rol,
  *            ayuda de instalación (Android: botón; iOS: instrucciones) y estado de la app.
- * Requisitos que cubre: Sección 6 de CLAUDE.md (selector de rol), 4.A (instalación)
+ * Requisitos que cubre: Sección 6 de AGENTS.md (selector de rol), 4.A (instalación)
  */
 (function (raiz) {
   'use strict';

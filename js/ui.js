@@ -7,7 +7,7 @@
  *              UI.toast('Visita guardada', 'ok');
  *              UI.confirmar({ titulo: '¿Purgar?', mensaje: '...', textoAceptar: 'Purgar', peligro: true })
  *                .then(function (acepto) { if (acepto) { ... } });
- * Requisitos que cubre: Sección 6 de CLAUDE.md (sin alert/confirm nativos)
+ * Requisitos que cubre: Sección 6 de AGENTS.md (sin alert/confirm nativos)
  */
 (function (raiz) {
   'use strict';

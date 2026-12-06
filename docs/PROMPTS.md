@@ -2,9 +2,11 @@
 
 ## Cómo usar esta guía
 
-1. Crea el repositorio público en GitHub (ej. `tuantojo-ruta`), clónalo y copia **`CLAUDE.md` en la raíz**.
-   Claude Code lo lee automáticamente en cada sesión, así que las restricciones (sin `async/await`, sin librerías,
-   rutas `./`) se mantienen aunque cada integrante trabaje en su propia computadora.
+1. Crea el repositorio público en GitHub (ej. `tuantojo-ruta`), clónalo y copia **`AGENTS.md` y `CLAUDE.md` en la raíz**.
+   `AGENTS.md` contiene todas las reglas; `CLAUDE.md` solo lo importa con la línea `@AGENTS.md`, porque Claude Code
+   lee `CLAUDE.md` automáticamente en cada sesión pero no `AGENTS.md`. Así las restricciones (sin `async/await`,
+   sin librerías, rutas `./`) se mantienen aunque cada integrante trabaje en su propia computadora o con otro agente.
+   Si hay que cambiar una regla, se edita **solo `AGENTS.md`**.
 2. Abre Claude Code en la carpeta del repo y pega los prompts **en orden**, uno por fase.
    Al terminar cada fase: prueba lo que reporta, revisa el código y **haz el commit tú mismo**.
 3. Recomendación de reparto: cada integrante ejecuta (o al menos revisa línea por línea) la fase de su módulo
@@ -20,14 +22,14 @@ la lógica de negocio va antes que la sincronización porque el backend y el asi
 ## Fase 0 — Análisis, plan y andamiaje (todo el equipo)
 
 ```
-Lee CLAUDE.md completo. Es la especificación y las reglas no negociables de este proyecto.
+Lee AGENTS.md completo. Es la especificación y las reglas no negociables de este proyecto.
 
 Primero, SIN escribir código:
 1. Haz una matriz de trazabilidad: cada requisito del enunciado (restricciones 1–3, módulos de los
    4 integrantes, 5 entidades, RN-01 a RN-07, secciones 4.A–4.D, entregables y la demo de defensa)
    → archivo(s) y función(es) donde se implementará.
 2. Lista las ambigüedades que detectes y la decisión que propones para cada una (además de las que
-   ya están en CLAUDE.md).
+   ya están en AGENTS.md).
 3. Muéstrame el plan por fases y espera mi aprobación.
 
 Después de que apruebe:
@@ -50,7 +52,7 @@ Después de que apruebe:
 ## Fase 1 — Integrante 1: App Shell, manifest, instalabilidad y Cache API
 
 ```
-Implementa el módulo del Integrante 1 según CLAUDE.md secciones 5.A, 5.B y 6.
+Implementa el módulo del Integrante 1 según AGENTS.md secciones 5.A, 5.B y 6.
 
 Entregables:
 1. index.html (App Shell) con todas las meta etiquetas de Android e iOS, el contenedor de vistas,
@@ -85,7 +87,7 @@ cómo demostrar el FIFO cargando más de 30 imágenes y cómo demostrar el TTL b
 ## Fase 2 — Integrante 2: IndexedDB + patrón Outbox
 
 ```
-Implementa el módulo del Integrante 2 según CLAUDE.md secciones 3.2, 4 (RN-07) y 5.C.
+Implementa el módulo del Integrante 2 según AGENTS.md secciones 3.2, 4 (RN-07) y 5.C.
 
 Entregables:
 1. js/db-helper.js (self.DB), cargable en página y en el SW, sin window/document:
@@ -116,7 +118,7 @@ stores y por qué RN-07 se cumple también en la capa de datos y no solo en la U
 ## Fase 3 — Integrante 4: reglas de negocio, pedido y panel
 
 ```
-Implementa el módulo del Integrante 4 según CLAUDE.md secciones 4 y 6.
+Implementa el módulo del Integrante 4 según AGENTS.md secciones 4 y 6.
 
 Entregables:
 1. js/reglas-negocio.js con patrón UMD (self.Reglas en navegador, module.exports en Node), funciones
@@ -147,7 +149,7 @@ Al final: corre los tests y el verificador, y muéstrame la salida.
 ## Fase 4 — Integrante 3: Background Sync, postMessage, fallback iOS, cámara y GPS
 
 ```
-Implementa el módulo del Integrante 3 según CLAUDE.md secciones 5.C y 5.D.
+Implementa el módulo del Integrante 3 según AGENTS.md secciones 5.C y 5.D.
 
 Entregables:
 1. sw.js: importScripts de config, utilidades, db-helper y sync-core; listener 'sync' para la etiqueta
