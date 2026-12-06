@@ -58,6 +58,11 @@ var ARCHIVOS_APP_SHELL = [
   './js/utilidades.js',
   './js/ui.js',
   './js/instalacion.js',
+  // Fase 2 (Integrante 2): se precachean para que la bitácora funcione también sin red.
+  './js/db-helper.js',
+  './js/sync-core.js',
+  './js/catalogos.js',
+  './js/vistas/bitacora.js',
   './js/app.js',
   './js/vistas/inicio.js',
   './js/vistas/almacenamiento.js',
