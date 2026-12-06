@@ -4,7 +4,8 @@
  * Propósito: Recorre el repositorio y FALLA (código de salida 1) si encuentra algo que viole las
  *            restricciones del enunciado (AGENTS.md, sección 1). Se ejecuta al terminar cada fase.
  * Requisitos que cubre: Restricción 1 (vanilla), Restricción 2 (asincronía solo con promesas),
- *                       Restricción 3 (rutas relativas para GitHub Pages)
+ *                       Restricción 3 (rutas relativas para GitHub Pages),
+ *                       AGENTS.md 1.5 (estilo del equipo: solo const / let, nunca var)
  *
  * Uso:
  *   node tools/verificar-restricciones.js             → revisa todo el repositorio
@@ -15,25 +16,26 @@
  */
 'use strict';
 
-var fs = require('fs');
-var path = require('path');
-var os = require('os');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
 
-var RAIZ_REPO = path.join(__dirname, '..');
+const RAIZ_REPO = path.join(__dirname, '..');
 
-var PALABRA_ASYNC = 'asy' + 'nc';
-var PALABRA_AWAIT = 'awa' + 'it';
-var METODOS_PROMISE_PROHIBIDOS = ['ra' + 'ce', 'all' + 'Settled', 'an' + 'y'];
-var METODO_FINALLY = 'fin' + 'ally';
-var TIPO_MODULO = 'mod' + 'ule';
+const PALABRA_ASYNC = 'asy' + 'nc';
+const PALABRA_AWAIT = 'awa' + 'it';
+const METODOS_PROMISE_PROHIBIDOS = ['ra' + 'ce', 'all' + 'Settled', 'an' + 'y'];
+const METODO_FINALLY = 'fin' + 'ally';
+const TIPO_MODULO = 'mod' + 'ule';
+const PALABRA_VAR = 'va' + 'r';
 
-var CARPETAS_IGNORADAS = ['.git', 'node_modules'];
+const CARPETAS_IGNORADAS = ['.git', 'node_modules'];
 
 // Carpetas con código de Node (no se publican como frontend): ahí sí se permiten require(),
 // rutas de servidor como '/api/salud', etc. Las palabras clave prohibidas aplican igual.
-var CARPETAS_NODE = ['backend', 'tools', 'tests'];
+const CARPETAS_NODE = ['backend', 'tools', 'tests'];
 
-var LIBRERIAS_PROHIBIDAS = [
+const LIBRERIAS_PROHIBIDAS = [
   'react', 'angular', 'vue', 'svelte', 'jquery', 'workbox', 'dexie', 'pouchdb', 'idb',
   'localforage', 'chart.js', 'chartjs', 'bootstrap', 'tailwind', 'axios', 'lodash', 'moment'
 ];
@@ -41,7 +43,7 @@ var LIBRERIAS_PROHIBIDAS = [
 // ---------------------------------------------------------------------------
 // Reglas: cada una indica a qué extensiones aplica y si es solo para el frontend.
 // ---------------------------------------------------------------------------
-var REGLAS = [
+const REGLAS = [
   {
     id: 'palabra-' + PALABRA_ASYNC,
     extensiones: ['.js', '.html'],
@@ -69,6 +71,14 @@ var REGLAS = [
     soloFrontend: false,
     regex: new RegExp('\\.\\s*' + METODO_FINALLY + '\\s*\\('),
     mensaje: '.' + METODO_FINALLY + '() no permitido'
+  },
+  {
+    // Regla del equipo (AGENTS.md 1.5): `var` ignora los bloques { } y permite redeclarar sin aviso.
+    id: 'palabra-' + PALABRA_VAR,
+    extensiones: ['.js', '.html'],
+    soloFrontend: false,
+    regex: new RegExp('\\b' + PALABRA_VAR + '\\s+[A-Za-z_$]'),
+    mensaje: 'Declaración con "' + PALABRA_VAR + '" prohibida: usa const (o let si la variable se reasigna)'
   },
   {
     id: 'type-' + TIPO_MODULO,
@@ -140,10 +150,10 @@ var REGLAS = [
 // ---------------------------------------------------------------------------
 
 function listarArchivos(directorio, raizBase) {
-  var resultado = [];
+  let resultado = [];
   fs.readdirSync(directorio, { withFileTypes: true }).forEach(function (entrada) {
     if (CARPETAS_IGNORADAS.indexOf(entrada.name) !== -1) { return; }
-    var completo = path.join(directorio, entrada.name);
+    const completo = path.join(directorio, entrada.name);
     if (entrada.isDirectory()) {
       resultado = resultado.concat(listarArchivos(completo, raizBase));
     } else {
@@ -154,19 +164,19 @@ function listarArchivos(directorio, raizBase) {
 }
 
 function esCodigoNode(rutaRelativa) {
-  var primera = rutaRelativa.split('/')[0];
+  const primera = rutaRelativa.split('/')[0];
   return CARPETAS_NODE.indexOf(primera) !== -1;
 }
 
 /** Busca librerías prohibidas dentro de src="...", require(...) e importScripts(...). */
 function revisarLibrerias(linea) {
-  var hallazgos = [];
-  var patron = /(src\s*=\s*["'][^"']*["']|require\s*\([^)]*\)|importScripts\s*\([^)]*\))/gi;
-  var coincidencia;
+  const hallazgos = [];
+  const patron = /(src\s*=\s*["'][^"']*["']|require\s*\([^)]*\)|importScripts\s*\([^)]*\))/gi;
+  let coincidencia;
   while ((coincidencia = patron.exec(linea)) !== null) {
-    var texto = coincidencia[0].toLowerCase();
+    const texto = coincidencia[0].toLowerCase();
     LIBRERIAS_PROHIBIDAS.forEach(function (libreria) {
-      var escapada = libreria.replace('.', '\\.');
+      const escapada = libreria.replace('.', '\\.');
       if (new RegExp('(^|[^a-z0-9])' + escapada + '([^a-z0-9]|$)').test(texto)) {
         hallazgos.push('Librería prohibida "' + libreria + '" en ' + coincidencia[0].trim());
       }
@@ -180,9 +190,9 @@ function revisarLibrerias(linea) {
 
 /** Revisa que un package.json no declare dependencias. */
 function revisarPackageJson(rutaRelativa, contenido) {
-  var hallazgos = [];
+  const hallazgos = [];
   try {
-    var paquete = JSON.parse(contenido);
+    const paquete = JSON.parse(contenido);
     ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].forEach(function (campo) {
       if (paquete[campo] && Object.keys(paquete[campo]).length > 0) {
         hallazgos.push({ archivo: rutaRelativa, linea: 1, regla: 'dependencias-npm',
@@ -196,19 +206,19 @@ function revisarPackageJson(rutaRelativa, contenido) {
 }
 
 function revisarArchivo(raizBase, rutaRelativa) {
-  var extension = path.extname(rutaRelativa).toLowerCase();
-  var hallazgos = [];
-  var contenido = fs.readFileSync(path.join(raizBase, rutaRelativa), 'utf8');
+  const extension = path.extname(rutaRelativa).toLowerCase();
+  let hallazgos = [];
+  const contenido = fs.readFileSync(path.join(raizBase, rutaRelativa), 'utf8');
 
   if (path.basename(rutaRelativa) === 'package.json') {
     hallazgos = hallazgos.concat(revisarPackageJson(rutaRelativa, contenido));
   }
 
-  var esNode = esCodigoNode(rutaRelativa);
-  var reglasAplicables = REGLAS.filter(function (regla) {
+  const esNode = esCodigoNode(rutaRelativa);
+  const reglasAplicables = REGLAS.filter(function (regla) {
     return regla.extensiones.indexOf(extension) !== -1 && !(regla.soloFrontend && esNode);
   });
-  var revisarLibs = ['.js', '.html'].indexOf(extension) !== -1;
+  const revisarLibs = ['.js', '.html'].indexOf(extension) !== -1;
   if (reglasAplicables.length === 0 && !revisarLibs) { return hallazgos; }
 
   contenido.split(/\r?\n/).forEach(function (linea, indice) {
@@ -229,7 +239,7 @@ function revisarArchivo(raizBase, rutaRelativa) {
 }
 
 function revisarDirectorio(raizBase) {
-  var extensionesRevisadas = ['.js', '.html', '.css', '.json'];
+  const extensionesRevisadas = ['.js', '.html', '.css', '.json'];
   return listarArchivos(raizBase, raizBase)
     .filter(function (ruta) { return extensionesRevisadas.indexOf(path.extname(ruta).toLowerCase()) !== -1; })
     .reduce(function (todos, ruta) { return todos.concat(revisarArchivo(raizBase, ruta)); }, []);
@@ -246,14 +256,14 @@ function imprimirHallazgos(hallazgos) {
 // Autotest: crea archivos de ejemplo en una carpeta temporal y comprueba que se detecten.
 // ---------------------------------------------------------------------------
 function autotest() {
-  var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-verificador-'));
-  var exito = false;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-verificador-'));
+  let exito = false;
   try {
     fs.mkdirSync(path.join(dir, 'js'));
     fs.writeFileSync(path.join(dir, 'js', 'malo.js'), [
       '// Archivo de ejemplo con violaciones intencionales',
       PALABRA_ASYNC + ' function cargar() {',
-      '  var r = ' + PALABRA_AWAIT + " fetch('/api/datos');",
+      '  ' + PALABRA_VAR + ' r = ' + PALABRA_AWAIT + " fetch('/api/datos');",
       '  return r;',
       '}',
       'Promise.' + METODOS_PROMISE_PROHIBIDOS[0] + '([]);',
@@ -265,14 +275,15 @@ function autotest() {
     fs.writeFileSync(path.join(dir, 'js', 'bueno.js'),
       "self.Ejemplo = { cargar: function () { return fetch('./datos.json').then(function (r) { return r.json(); }); } };\n");
 
-    var hallazgos = revisarDirectorio(dir);
-    var reglasDetectadas = hallazgos.map(function (h) { return h.regla; });
-    var esperadas = [
+    const hallazgos = revisarDirectorio(dir);
+    const reglasDetectadas = hallazgos.map(function (h) { return h.regla; });
+    const esperadas = [
       'palabra-' + PALABRA_ASYNC, 'palabra-' + PALABRA_AWAIT, 'promise-prohibida',
-      'ruta-absoluta-fetch', 'libreria', 'type-' + TIPO_MODULO, 'ruta-absoluta-atributo'
+      'ruta-absoluta-fetch', 'libreria', 'type-' + TIPO_MODULO, 'ruta-absoluta-atributo',
+      'palabra-' + PALABRA_VAR
     ];
-    var faltantes = esperadas.filter(function (r) { return reglasDetectadas.indexOf(r) === -1; });
-    var falsosPositivos = hallazgos.filter(function (h) { return h.archivo === 'js/bueno.js'; });
+    const faltantes = esperadas.filter(function (r) { return reglasDetectadas.indexOf(r) === -1; });
+    const falsosPositivos = hallazgos.filter(function (h) { return h.archivo === 'js/bueno.js'; });
 
     console.log('Autotest: archivos de ejemplo en ' + dir);
     imprimirHallazgos(hallazgos);
@@ -297,7 +308,7 @@ if (require.main === module) {
   if (process.argv.indexOf('--autotest') !== -1) {
     autotest();
   } else {
-    var hallazgos = revisarDirectorio(RAIZ_REPO);
+    const hallazgos = revisarDirectorio(RAIZ_REPO);
     if (hallazgos.length === 0) {
       console.log('✔ verificar-restricciones: sin hallazgos (vanilla, sin palabras clave prohibidas, rutas relativas).');
       process.exit(0);

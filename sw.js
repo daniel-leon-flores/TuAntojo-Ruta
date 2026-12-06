@@ -31,25 +31,25 @@ importScripts('./js/config.js', './js/utilidades.js');
 // TODO Fase 4 (Integrante 3): importScripts('./js/db-helper.js', './js/sync-core.js');
 //   (y agregarlos también a ARCHIVOS_APP_SHELL)
 
-var CONFIG = self.CONFIG;
-var Util = self.Util;
+const CONFIG = self.CONFIG;
+const Util = self.Util;
 
 // ---------------------------------------------------------------------------
 // Nombres de caché (lista blanca para la limpieza de versiones)
 // ---------------------------------------------------------------------------
-var CACHE_SHELL = CONFIG.CACHES.SHELL;
-var CACHE_CATALOGOS = CONFIG.CACHES.CATALOGOS;
-var CACHE_IMAGENES = CONFIG.CACHES.IMAGENES;
-var CACHE_HISTORIAL = CONFIG.CACHES.HISTORIAL;
-var CACHES_VIGENTES = [CACHE_SHELL, CACHE_CATALOGOS, CACHE_IMAGENES, CACHE_HISTORIAL];
-var PREFIJO_CACHES = 'ta-'; // solo borramos cachés NUESTRAS (en github.io el origen se comparte con otros repos)
+const CACHE_SHELL = CONFIG.CACHES.SHELL;
+const CACHE_CATALOGOS = CONFIG.CACHES.CATALOGOS;
+const CACHE_IMAGENES = CONFIG.CACHES.IMAGENES;
+const CACHE_HISTORIAL = CONFIG.CACHES.HISTORIAL;
+const CACHES_VIGENTES = [CACHE_SHELL, CACHE_CATALOGOS, CACHE_IMAGENES, CACHE_HISTORIAL];
+const PREFIJO_CACHES = 'ta-'; // solo borramos cachés NUESTRAS (en github.io el origen se comparte con otros repos)
 
 // ---------------------------------------------------------------------------
 // App Shell: lista EXPLÍCITA de archivos que se precachean en `install`.
 // Si falta uno solo, cache.addAll() falla y el SW no se instala → por eso
 // `node tools/verificar-rutas.js` comprueba que cada ruta exista y que no falte ningún archivo.
 // ---------------------------------------------------------------------------
-var ARCHIVOS_APP_SHELL = [
+const ARCHIVOS_APP_SHELL = [
   './',
   './index.html',
   './manifest.json',
@@ -79,10 +79,10 @@ var ARCHIVOS_APP_SHELL = [
 ];
 
 // URLs absolutas calculadas a partir de la ubicación del SW (nunca escritas a mano con "/").
-var URL_INDEX = new URL('./index.html', self.location).href;
-var URL_PLACEHOLDER = new URL('./img/placeholder-producto.svg', self.location).href;
-var RUTA_IMAGENES_PRODUCTOS = new URL('./img/productos/', self.location).pathname;
-var ORIGEN_API = (function () {
+const URL_INDEX = new URL('./index.html', self.location).href;
+const URL_PLACEHOLDER = new URL('./img/placeholder-producto.svg', self.location).href;
+const RUTA_IMAGENES_PRODUCTOS = new URL('./img/productos/', self.location).pathname;
+const ORIGEN_API = (function () {
   try { return new URL(CONFIG.API_BASE).origin; } catch (e) { return null; }
 })();
 
@@ -110,7 +110,7 @@ self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys()
       .then(function (nombres) {
-        var obsoletas = nombres.filter(function (nombre) {
+        const obsoletas = nombres.filter(function (nombre) {
           return nombre.indexOf(PREFIJO_CACHES) === 0 && CACHES_VIGENTES.indexOf(nombre) === -1;
         });
         // Promise.all: se borran todas en paralelo y se espera a que terminen TODAS.
@@ -129,13 +129,13 @@ self.addEventListener('activate', function (event) {
 // FETCH: el "enrutador" de estrategias
 // ===========================================================================
 self.addEventListener('fetch', function (event) {
-  var solicitud = event.request;
+  const solicitud = event.request;
 
   // POST, PUT, DELETE...: NO se interceptan. Nunca se cachea un POST; el Outbox de IndexedDB
   // (Integrantes 2 y 3) es quien se encarga de reenviar las visitas.
   if (solicitud.method !== 'GET') { return; }
 
-  var url = new URL(solicitud.url);
+  const url = new URL(solicitud.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') { return; } // ej. chrome-extension://
 
   // 1) Navegaciones (abrir la app, recargar, start_url) → index.html desde caché.
@@ -224,7 +224,7 @@ function marcaDeTiempo(respuesta) {
 }
 
 function haExpirado(respuesta, ttlMs) {
-  var guardadaEn = marcaDeTiempo(respuesta);
+  const guardadaEn = marcaDeTiempo(respuesta);
   return !guardadaEn || (Date.now() - guardadaEn) >= ttlMs;
 }
 
@@ -232,7 +232,7 @@ function haExpirado(respuesta, ttlMs) {
 function guardarConMarcaDeTiempo(cache, solicitud, respuesta) {
   return respuesta.clone().blob()
     .then(function (cuerpo) {
-      var cabeceras = new Headers(respuesta.headers);
+      const cabeceras = new Headers(respuesta.headers);
       cabeceras.set('x-sw-timestamp', String(Date.now()));
       cabeceras.set('x-sw-fuente', 'cache');
       return cache.put(solicitud, new Response(cuerpo, {
@@ -287,7 +287,7 @@ function cacheFirstConTTL(solicitud, ttlMs, recurso) {
 // así que keys()[0] es la más antigua: First In, First Out.
 // Al refrescar una imagen expirada, cache.put() reemplaza la entrada y la coloca al final.
 function cacheFirstImagen(event) {
-  var solicitud = event.request;
+  const solicitud = event.request;
   return caches.open(CACHE_IMAGENES).then(function (cache) {
     return cache.match(solicitud).then(function (copia) {
       if (copia && !haExpirado(copia, CONFIG.TTL_IMAGENES_MS)) {
@@ -328,7 +328,7 @@ function limitarCache(nombreCache, maximo) {
 
 // Cola de limpiezas: si cargan 10 imágenes a la vez, las limpiezas se ejecutan una tras otra
 // (no en paralelo), para que dos limpiezas no lean la misma lista y borren de más.
-var colaLimpieza = Promise.resolve();
+let colaLimpieza = Promise.resolve();
 function limitarCacheEnCola(nombreCache, maximo) {
   colaLimpieza = colaLimpieza
     .then(function () { return limitarCache(nombreCache, maximo); })
@@ -422,7 +422,7 @@ function responder(event, datos) {
 }
 
 self.addEventListener('message', function (event) {
-  var datos = event.data || {};
+  const datos = event.data || {};
 
   switch (datos.tipo) {
     case 'SKIP_WAITING':

@@ -17,25 +17,25 @@
  */
 'use strict';
 
-var http = require('http');
-var fs = require('fs');
-var path = require('path');
-var URL = require('url').URL;
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const URL = require('url').URL;
 
 // ---------------------------------------------------------------------------
 // Configuración (por variables de entorno en el servicio de hosting)
 // ---------------------------------------------------------------------------
-var PUERTO = Number(process.env.PORT) || 3000;
-var LIMITE_CUERPO_BYTES = 6 * 1024 * 1024; // ~6 MB: alcanza para una foto JPEG en base64
-var ZONA_HORARIA = 'America/Mexico_City';
-var DIR_DATOS = process.env.DATA_DIR || path.join(__dirname, 'data');
-var RUTA_SEMILLA = path.join(__dirname, 'data', 'seed.json');
-var RUTA_DB = path.join(DIR_DATOS, 'db.json');
+const PUERTO = Number(process.env.PORT) || 3000;
+const LIMITE_CUERPO_BYTES = 6 * 1024 * 1024; // ~6 MB: alcanza para una foto JPEG en base64
+const ZONA_HORARIA = 'America/Mexico_City';
+const DIR_DATOS = process.env.DATA_DIR || path.join(__dirname, 'data');
+const RUTA_SEMILLA = path.join(__dirname, 'data', 'seed.json');
+const RUTA_DB = path.join(DIR_DATOS, 'db.json');
 
 // Orígenes que pueden llamar a la API desde el navegador (CORS).
 // En el hosting: ORIGENES_PERMITIDOS=https://<usuario>.github.io   (sin la ruta del repo)
 // Cualquier http://localhost:<puerto> y http://127.0.0.1:<puerto> se permite siempre.
-var ORIGENES_PERMITIDOS = (process.env.ORIGENES_PERMITIDOS || 'https://USUARIO.github.io')
+const ORIGENES_PERMITIDOS = (process.env.ORIGENES_PERMITIDOS || 'https://USUARIO.github.io')
   .split(',')
   .map(function (o) { return o.trim().replace(/\/+$/, ''); })
   .filter(Boolean);
@@ -43,7 +43,7 @@ var ORIGENES_PERMITIDOS = (process.env.ORIGENES_PERMITIDOS || 'https://USUARIO.g
 // ---------------------------------------------------------------------------
 // Reglas de negocio compartidas con el frontend (js/reglas-negocio.js, patrón UMD)
 // ---------------------------------------------------------------------------
-var Reglas = null;
+let Reglas = null;
 try {
   Reglas = require('../js/reglas-negocio.js');
 } catch (e) {
@@ -66,8 +66,8 @@ try {
  * Mientras tanto ACEPTA TODO (solo verifica que la tienda exista).
  */
 function revalidarVisita(visita) {
-  var errores = [];
-  var tienda = estado.establecimientos.filter(function (t) { return t.idTienda === visita.idTienda; })[0];
+  const errores = [];
+  const tienda = estado.establecimientos.filter(function (t) { return t.idTienda === visita.idTienda; })[0];
   if (!tienda) {
     errores.push({ regla: 'RN-01', campo: 'idTienda', mensaje: 'La tienda ' + visita.idTienda + ' no existe en el catálogo' });
   }
@@ -82,7 +82,7 @@ function revalidarVisita(visita) {
 // ---------------------------------------------------------------------------
 // Los catálogos se leen SIEMPRE de seed.json (así basta editarlo y reiniciar).
 // db.json solo guarda las visitas recibidas.
-var estado = {
+const estado = {
   establecimientos: [],
   productos: [],
   visitas: [],
@@ -90,7 +90,7 @@ var estado = {
 };
 
 function cargarDatos() {
-  var semilla = JSON.parse(fs.readFileSync(RUTA_SEMILLA, 'utf8'));
+  const semilla = JSON.parse(fs.readFileSync(RUTA_SEMILLA, 'utf8'));
   estado.establecimientos = semilla.establecimientos || [];
   estado.productos = semilla.productos || [];
 
@@ -98,7 +98,7 @@ function cargarDatos() {
     fs.mkdirSync(DIR_DATOS, { recursive: true });
   }
   if (fs.existsSync(RUTA_DB)) {
-    var guardado = JSON.parse(fs.readFileSync(RUTA_DB, 'utf8'));
+    const guardado = JSON.parse(fs.readFileSync(RUTA_DB, 'utf8'));
     estado.visitas = guardado.visitas || [];
   }
   estado.visitasPorId = {};
@@ -108,8 +108,8 @@ function cargarDatos() {
 /** Escritura atómica: primero a un archivo temporal y luego rename (nunca queda un JSON a medias). */
 function escribirAtomico() {
   return new Promise(function (resolve, reject) {
-    var temporal = RUTA_DB + '.tmp';
-    var contenido = JSON.stringify({ visitas: estado.visitas }, null, 2);
+    const temporal = RUTA_DB + '.tmp';
+    const contenido = JSON.stringify({ visitas: estado.visitas }, null, 2);
     fs.writeFile(temporal, contenido, 'utf8', function (errorEscritura) {
       if (errorEscritura) { return reject(errorEscritura); }
       fs.rename(temporal, RUTA_DB, function (errorRenombrar) {
@@ -121,7 +121,7 @@ function escribirAtomico() {
 }
 
 // Cola de escrituras: cada persistencia espera a la anterior (evita dos escrituras simultáneas).
-var colaEscritura = Promise.resolve();
+let colaEscritura = Promise.resolve();
 function persistir() {
   colaEscritura = colaEscritura.catch(function () { /* un fallo previo no bloquea la cola */ })
     .then(escribirAtomico);
@@ -138,7 +138,7 @@ function origenPermitido(origen) {
 }
 
 function aplicarCors(req, res) {
-  var origen = req.headers.origin;
+  const origen = req.headers.origin;
   if (origenPermitido(origen)) {
     res.setHeader('Access-Control-Allow-Origin', origen);
     res.setHeader('Vary', 'Origin');
@@ -158,15 +158,15 @@ function responderJson(res, estadoHttp, cuerpo) {
 
 function leerCuerpo(req) {
   return new Promise(function (resolve, reject) {
-    var trozos = [];
-    var total = 0;
-    var excedido = false;
+    const trozos = [];
+    let total = 0;
+    let excedido = false;
     req.on('data', function (trozo) {
       if (excedido) { return; }
       total += trozo.length;
       if (total > LIMITE_CUERPO_BYTES) {
         excedido = true;
-        var error = new Error('El cuerpo excede ' + (LIMITE_CUERPO_BYTES / 1024 / 1024) + ' MB');
+        const error = new Error('El cuerpo excede ' + (LIMITE_CUERPO_BYTES / 1024 / 1024) + ' MB');
         error.estadoHttp = 413;
         reject(error);
         return;
@@ -192,7 +192,7 @@ function fechaValida(texto) {
 
 /** Copia de la visita sin la foto (para listados ligeros). */
 function sinFoto(visita) {
-  var copia = JSON.parse(JSON.stringify(visita));
+  const copia = JSON.parse(JSON.stringify(visita));
   if (copia.observacionesAnaquel) {
     copia.observacionesAnaquel.tieneFoto = Boolean(copia.observacionesAnaquel.evidenciaFotoBase64);
     copia.observacionesAnaquel.evidenciaFotoBase64 = null;
@@ -220,7 +220,7 @@ function getSalud(req, res) {
 }
 
 function getVisitas(req, res, parametros) {
-  var fecha = parametros.get('fecha');
+  const fecha = parametros.get('fecha');
   if (fecha && !fechaValida(fecha)) {
     return responderJson(res, 400, { error: 'Parámetro fecha inválido (usa AAAA-MM-DD)' });
   }
@@ -228,7 +228,7 @@ function getVisitas(req, res, parametros) {
 }
 
 function getVisitaPorId(req, res, idVisita) {
-  var visita = estado.visitasPorId[idVisita];
+  const visita = estado.visitasPorId[idVisita];
   if (!visita) {
     return responderJson(res, 404, { error: 'Visita no encontrada' });
   }
@@ -236,16 +236,16 @@ function getVisitaPorId(req, res, idVisita) {
 }
 
 function getConsolidado(req, res, parametros) {
-  var fecha = parametros.get('fecha') || diaMX(new Date().toISOString());
+  const fecha = parametros.get('fecha') || diaMX(new Date().toISOString());
   if (!fechaValida(fecha)) {
     return responderJson(res, 400, { error: 'Parámetro fecha inválido (usa AAAA-MM-DD)' });
   }
-  var porSku = {};
+  const porSku = {};
   visitasDelDia(fecha).forEach(function (visita) {
     if (!visita.pedido || !Array.isArray(visita.pedido.items)) { return; }
     visita.pedido.items.forEach(function (item) {
       if (!porSku[item.sku]) {
-        var producto = estado.productos.filter(function (p) { return p.sku === item.sku; })[0];
+        const producto = estado.productos.filter(function (p) { return p.sku === item.sku; })[0];
         porSku[item.sku] = { sku: item.sku, nombre: producto ? producto.nombre : item.sku,
           cantidadTotal: 0, montoTotal: 0, pedidos: 0 };
       }
@@ -256,13 +256,13 @@ function getConsolidado(req, res, parametros) {
       porSku[item.sku].pedidos += 1;
     });
   });
-  var lista = Object.keys(porSku).sort().map(function (sku) { return porSku[sku]; });
+  const lista = Object.keys(porSku).sort().map(function (sku) { return porSku[sku]; });
   responderJson(res, 200, { fecha: fecha, productos: lista });
 }
 
 function postVisita(req, res) {
   return leerCuerpo(req).then(function (texto) {
-    var visita;
+    let visita;
     try {
       visita = JSON.parse(texto);
     } catch (e) {
@@ -279,13 +279,13 @@ function postVisita(req, res) {
       return responderJson(res, 200, { ok: true, duplicado: true, idVisita: visita.idVisita });
     }
 
-    var resultado = revalidarVisita(visita);
+    const resultado = revalidarVisita(visita);
     if (!resultado.valida) {
       return responderJson(res, 422, { ok: false, errores: resultado.errores });
     }
 
-    var ahora = new Date().toISOString();
-    var guardada = resultado.visita;
+    const ahora = new Date().toISOString();
+    const guardada = resultado.visita;
     guardada.estatusSync = 'sincronizado';
     guardada.sincronizadoEn = ahora;
     guardada.recibidoEn = ahora;
@@ -322,9 +322,9 @@ function manejarSolicitud(req, res) {
     return res.end();
   }
 
-  var url = new URL(req.url, 'http://localhost');
-  var ruta = url.pathname.replace(/\/+$/, '') || '/';
-  var coincideVisita = ruta.match(/^\/api\/visitas\/([A-Za-z0-9-]+)$/);
+  const url = new URL(req.url, 'http://localhost');
+  const ruta = url.pathname.replace(/\/+$/, '') || '/';
+  const coincideVisita = ruta.match(/^\/api\/visitas\/([A-Za-z0-9-]+)$/);
 
   try {
     if (req.method === 'GET' && (ruta === '/' || ruta === '/api')) {

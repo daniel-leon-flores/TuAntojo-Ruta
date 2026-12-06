@@ -14,8 +14,8 @@
 (function (raiz) {
   'use strict';
 
-  var STORES = ['catalogos', 'outbox_visitas', 'bitacora_local'];
-  var contenedor = null;
+  const STORES = ['catalogos', 'outbox_visitas', 'bitacora_local'];
+  let contenedor = null;
 
   function $(selector) {
     return contenedor ? contenedor.querySelector(selector) : null;
@@ -25,22 +25,22 @@
   // Cuota
   // ---------------------------------------------------------------------------
   function pintarCuota() {
-    var storage = raiz.navigator.storage;
+    const storage = raiz.navigator.storage;
     if (!storage || typeof storage.estimate !== 'function') {
       $('#alm-cuota-texto').textContent = 'Este navegador no informa la cuota de almacenamiento.';
       return Promise.resolve();
     }
     return storage.estimate().then(function (estimacion) {
       if (!contenedor) { return; }
-      var uso = estimacion.usage || 0;
-      var cuota = estimacion.quota || 0;
-      var proporcion = cuota ? uso / cuota : 0;
-      var porcentaje = Math.min(100, proporcion * 100);
-      var umbral = raiz.CONFIG.UMBRAL_ALERTA_CUOTA;
+      const uso = estimacion.usage || 0;
+      const cuota = estimacion.quota || 0;
+      const proporcion = cuota ? uso / cuota : 0;
+      const porcentaje = Math.min(100, proporcion * 100);
+      const umbral = raiz.CONFIG.UMBRAL_ALERTA_CUOTA;
 
       $('#alm-cuota-texto').textContent = 'Usado ' + raiz.Util.formatoBytes(uso) + ' de ' +
         raiz.Util.formatoBytes(cuota) + ' (' + porcentaje.toFixed(porcentaje < 1 ? 2 : 1) + ' %)';
-      var barra = $('#alm-cuota-barra');
+      const barra = $('#alm-cuota-barra');
       barra.style.width = Math.max(porcentaje, 1) + '%';
       barra.classList.toggle('aviso', proporcion >= umbral * 0.75 && proporcion < umbral);
       barra.classList.toggle('peligro', proporcion >= umbral);
@@ -53,9 +53,9 @@
   // Persistencia (solo se solicita con un clic: es un permiso, aplica el principio ético)
   // ---------------------------------------------------------------------------
   function pintarPersistencia() {
-    var storage = raiz.navigator.storage;
-    var texto = $('#alm-persistencia-texto');
-    var boton = $('#alm-btn-persistir');
+    const storage = raiz.navigator.storage;
+    const texto = $('#alm-persistencia-texto');
+    const boton = $('#alm-btn-persistir');
     if (!storage || typeof storage.persisted !== 'function') {
       texto.textContent = 'Este navegador no permite solicitar almacenamiento persistente.';
       boton.hidden = true;
@@ -92,7 +92,7 @@
   }
 
   function descripcionCache(nombre) {
-    var c = raiz.CONFIG.CACHES;
+    const c = raiz.CONFIG.CACHES;
     if (nombre === c.SHELL) { return 'App Shell (Cache First)'; }
     if (nombre === c.CATALOGOS) { return 'Catálogos (TTL 24 h / 12 h)'; }
     if (nombre === c.IMAGENES) { return 'Imágenes (TTL + FIFO ' + raiz.CONFIG.MAX_IMAGENES_CACHE + ')'; }
@@ -103,7 +103,7 @@
   function pintarCaches() {
     return obtenerEstadoCaches().then(function (resultado) {
       if (!contenedor) { return; }
-      var filas = resultado.caches.map(function (c) {
+      const filas = resultado.caches.map(function (c) {
         return '<tr><td><strong>' + raiz.UI.escaparHtml(c.nombre) + '</strong><br><small>' +
           descripcionCache(c.nombre) + '</small></td><td class="numero">' + c.entradas +
           '</td><td class="numero">' + raiz.Util.formatoBytes(c.bytes) + '</td></tr>';
@@ -139,7 +139,7 @@
   // IndexedDB (depende de db-helper.js – Fase 2, Integrante 2)
   // ---------------------------------------------------------------------------
   function pintarStores() {
-    var cuerpo = $('#alm-tabla-stores');
+    const cuerpo = $('#alm-tabla-stores');
     if (!raiz.DB || typeof raiz.DB.contar !== 'function') {
       cuerpo.innerHTML = '<tr><td colspan="2">Disponible cuando exista db-helper.js (Fase 2 – Integrante 2).</td></tr>';
       return Promise.resolve();

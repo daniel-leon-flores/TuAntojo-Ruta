@@ -20,27 +20,27 @@
 (function (raiz) {
   'use strict';
 
-  var CLAVE_ROL = 'ta-rol';
-  var CLAVE_PREVENTISTA = 'ta-id-preventista';
+  const CLAVE_ROL = 'ta-rol';
+  const CLAVE_PREVENTISTA = 'ta-id-preventista';
 
   /**
    * Rutas de la app. `roles` decide en qué navegación aparece cada una
    * (no es seguridad: cualquier rol puede abrir cualquier ruta escribiendo el hash).
    */
-  var RUTAS = {
+  const RUTAS = {
     inicio:         { archivo: './views/inicio.html',         titulo: 'Inicio',     icono: '🏠', roles: ['preventista', 'supervisor'] },
     visita:         { archivo: './views/visita.html',         titulo: 'Visita',     icono: '📍', roles: ['preventista'] },
     bitacora:       { archivo: './views/bitacora.html',       titulo: 'Bitácora',   icono: '📋', roles: ['preventista', 'supervisor'] },
     supervisor:     { archivo: './views/supervisor.html',     titulo: 'Panel',      icono: '📊', roles: ['supervisor'] },
     almacenamiento: { archivo: './views/almacenamiento.html', titulo: 'Espacio',    icono: '💾', roles: ['preventista', 'supervisor'] }
   };
-  var RUTA_INICIAL = 'inicio';
+  const RUTA_INICIAL = 'inicio';
 
-  var vistaActual = null;        // { nombre, controlador }
-  var numeroNavegacion = 0;      // descarta respuestas de navegaciones viejas si el usuario cambia rápido
-  var registroSW = null;
-  var actualizacionAceptada = false;
-  var suscriptores = {};         // tipo de mensaje → [funciones]
+  let vistaActual = null;        // { nombre, controlador }
+  let numeroNavegacion = 0;      // descarta respuestas de navegaciones viejas si el usuario cambia rápido
+  let registroSW = null;
+  let actualizacionAceptada = false;
+  const suscriptores = {};         // tipo de mensaje → [funciones]
 
   // ===========================================================================
   // Mini bus de eventos: otros módulos se suscriben a mensajes del SW o de la app.
@@ -71,7 +71,7 @@
   }
 
   function obtenerRol() {
-    var rol = leerLocal(CLAVE_ROL);
+    const rol = leerLocal(CLAVE_ROL);
     return rol === 'preventista' || rol === 'supervisor' ? rol : null;
   }
 
@@ -89,7 +89,7 @@
   // Router por hash
   // ===========================================================================
   function rutaDesdeHash() {
-    var nombre = raiz.location.hash.replace(/^#\/?/, '').split('?')[0];
+    const nombre = raiz.location.hash.replace(/^#\/?/, '').split('?')[0];
     return RUTAS[nombre] ? nombre : RUTA_INICIAL;
   }
 
@@ -98,20 +98,20 @@
   }
 
   function construirNavegacion() {
-    var rol = obtenerRol();
-    var nav = document.getElementById('navegacion');
-    var actual = rutaDesdeHash();
+    const rol = obtenerRol();
+    const nav = document.getElementById('navegacion');
+    const actual = rutaDesdeHash();
     nav.innerHTML = Object.keys(RUTAS)
       .filter(function (nombre) { return rol ? RUTAS[nombre].roles.indexOf(rol) !== -1 : nombre === RUTA_INICIAL; })
       .map(function (nombre) {
-        var ruta = RUTAS[nombre];
+        const ruta = RUTAS[nombre];
         return '<a href="#/' + nombre + '"' + (nombre === actual ? ' aria-current="page"' : '') + '>' +
           '<span class="icono" aria-hidden="true">' + ruta.icono + '</span>' + ruta.titulo + '</a>';
       }).join('');
   }
 
   function marcarNavegacionActiva(nombre) {
-    var enlaces = document.querySelectorAll('#navegacion a');
+    const enlaces = document.querySelectorAll('#navegacion a');
     Array.prototype.forEach.call(enlaces, function (enlace) {
       if (enlace.getAttribute('href') === '#/' + nombre) {
         enlace.setAttribute('aria-current', 'page');
@@ -132,10 +132,10 @@
     // Enlaces internos de la página (ej. "Saltar al contenido" → #contenido) no son rutas.
     if (raiz.location.hash && raiz.location.hash.indexOf('#/') !== 0) { return; }
 
-    var nombre = rutaDesdeHash();
-    var ruta = RUTAS[nombre];
-    var contenedor = document.getElementById('contenido');
-    var miNavegacion = ++numeroNavegacion;
+    const nombre = rutaDesdeHash();
+    const ruta = RUTAS[nombre];
+    const contenedor = document.getElementById('contenido');
+    const miNavegacion = ++numeroNavegacion;
 
     // Primero se apaga la vista anterior (ej. la cámara del Integrante 3 se libera aquí).
     desmontarVistaActual();
@@ -150,13 +150,13 @@
       .then(function (html) {
         if (miNavegacion !== numeroNavegacion) { return; } // el usuario ya se fue a otra vista
         contenedor.innerHTML = html;
-        var controlador = raiz.Vistas && raiz.Vistas[nombre];
+        const controlador = raiz.Vistas && raiz.Vistas[nombre];
         vistaActual = { nombre: nombre, controlador: controlador };
         if (controlador && typeof controlador.montar === 'function') {
           controlador.montar(contenedor);
         }
         // Accesibilidad: llevar el foco al título de la vista nueva.
-        var titulo = contenedor.querySelector('h1');
+        const titulo = contenedor.querySelector('h1');
         if (titulo) {
           titulo.setAttribute('tabindex', '-1');
           titulo.focus({ preventScroll: true });
@@ -177,8 +177,8 @@
   // Barra superior: conexión y pendientes
   // ===========================================================================
   function actualizarConexion() {
-    var enLinea = raiz.navigator.onLine;
-    var chip = document.getElementById('estado-conexion');
+    const enLinea = raiz.navigator.onLine;
+    const chip = document.getElementById('estado-conexion');
     chip.classList.toggle('en-linea', enLinea);
     chip.classList.toggle('sin-conexion', !enLinea);
     chip.querySelector('.chip-texto').textContent = enLinea ? 'En línea' : 'Sin conexión';
@@ -187,8 +187,8 @@
 
   /** Muestra el número de visitas pendientes. Se llama al arrancar y tras cada sincronización. */
   function mostrarPendientes(cantidad) {
-    var chip = document.getElementById('contador-pendientes');
-    var n = Number(cantidad) || 0;
+    const chip = document.getElementById('contador-pendientes');
+    const n = Number(cantidad) || 0;
     chip.querySelector('.chip-numero').textContent = String(n);
     chip.setAttribute('aria-label', n + ' visita(s) pendiente(s) de sincronizar');
     chip.hidden = n === 0;
@@ -227,8 +227,8 @@
    * Así nunca se cambia el código a la mitad de una visita en curso.
    */
   function mostrarBannerActualizacion(trabajadorEnEspera) {
-    var banner = document.getElementById('banner-actualizacion');
-    var boton = document.getElementById('btn-actualizar');
+    const banner = document.getElementById('banner-actualizacion');
+    const boton = document.getElementById('btn-actualizar');
     banner.hidden = false;
     boton.onclick = function () {
       actualizacionAceptada = true;
@@ -244,7 +244,7 @@
     }
     // Caso 2: se encuentra una versión nueva mientras la app está abierta.
     registro.addEventListener('updatefound', function () {
-      var nuevo = registro.installing;
+      const nuevo = registro.installing;
       if (!nuevo) { return; }
       nuevo.addEventListener('statechange', function () {
         // Si no hay controlador es la PRIMERA instalación: no es una "actualización".
@@ -261,7 +261,7 @@
       return;
     }
 
-    var sw = raiz.navigator.serviceWorker;
+    const sw = raiz.navigator.serviceWorker;
 
     sw.addEventListener('controllerchange', function () {
       // Solo recargamos si el usuario pidió actualizar (la primera instalación también dispara
@@ -297,7 +297,7 @@
   // ===========================================================================
   // Mensajes Página ↔ Service Worker
   // ===========================================================================
-  var avisosCatalogoMostrados = {};
+  const avisosCatalogoMostrados = {};
 
   /** SW → página. Los tipos están documentados en AGENTS.md 5.C. */
   function recibirMensajeSW(datos) {
@@ -316,18 +316,18 @@
    */
   function enviarAlSW(mensaje, msMaximo) {
     return new Promise(function (resolve, reject) {
-      var controlador = raiz.navigator.serviceWorker && raiz.navigator.serviceWorker.controller;
+      const controlador = raiz.navigator.serviceWorker && raiz.navigator.serviceWorker.controller;
       if (!controlador) {
         reject(new Error('Aún no hay Service Worker controlando la página'));
         return;
       }
-      var canal = new MessageChannel();
-      var temporizador = setTimeout(function () {
+      const canal = new MessageChannel();
+      const temporizador = setTimeout(function () {
         reject(new Error('El Service Worker no respondió a ' + mensaje.tipo));
       }, msMaximo || 5000);
       canal.port1.onmessage = function (evento) {
         clearTimeout(temporizador);
-        var datos = evento.data || {};
+        const datos = evento.data || {};
         if (datos.tipo === 'ERROR') {
           reject(new Error(datos.mensaje || 'Error en el Service Worker'));
         } else {

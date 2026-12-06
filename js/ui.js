@@ -12,7 +12,7 @@
 (function (raiz) {
   'use strict';
 
-  var DURACION_TOAST_MS = 3500;
+  const DURACION_TOAST_MS = 3500;
 
   /** Escapa texto antes de insertarlo como HTML (evita inyección de código). */
   function escaparHtml(texto) {
@@ -28,9 +28,9 @@
    * @param {number} [duracionMs]
    */
   function toast(mensaje, tipo, duracionMs) {
-    var contenedor = document.getElementById('toasts');
+    const contenedor = document.getElementById('toasts');
     if (!contenedor) { return; }
-    var elemento = document.createElement('div');
+    const elemento = document.createElement('div');
     elemento.className = 'toast toast-' + (tipo || 'info');
     elemento.setAttribute('role', tipo === 'error' ? 'alert' : 'status');
     elemento.textContent = mensaje;
@@ -45,13 +45,13 @@
    * @param {{titulo: string, mensaje: string, textoAceptar?: string, textoCancelar?: string, peligro?: boolean}} opciones
    */
   function confirmar(opciones) {
-    var o = opciones || {};
-    var fondo = document.getElementById('modal');
-    var titulo = document.getElementById('modal-titulo');
-    var mensaje = document.getElementById('modal-mensaje');
-    var aceptar = document.getElementById('modal-aceptar');
-    var cancelar = document.getElementById('modal-cancelar');
-    var enfoqueAnterior = document.activeElement;
+    const o = opciones || {};
+    const fondo = document.getElementById('modal');
+    const titulo = document.getElementById('modal-titulo');
+    const mensaje = document.getElementById('modal-mensaje');
+    const aceptar = document.getElementById('modal-aceptar');
+    const cancelar = document.getElementById('modal-cancelar');
+    const enfoqueAnterior = document.activeElement;
 
     return new Promise(function (resolve) {
       titulo.textContent = o.titulo || '¿Confirmar?';
