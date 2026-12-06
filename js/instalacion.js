@@ -14,9 +14,9 @@
 (function (raiz) {
   'use strict';
 
-  var CLAVE_IOS_CERRADA = 'ta-ios-instrucciones-cerradas';
+  const CLAVE_IOS_CERRADA = 'ta-ios-instrucciones-cerradas';
 
-  var eventoInstalacion = null; // se guarda el beforeinstallprompt para usarlo con el clic
+  let eventoInstalacion = null; // se guarda el beforeinstallprompt para usarlo con el clic
 
   // ---------------------------------------------------------------------------
   // Detección de entorno
@@ -24,8 +24,8 @@
 
   /** ¿La app ya está abierta como app instalada (sin barra del navegador)? */
   function esStandalone() {
-    var porMediaQuery = raiz.matchMedia && raiz.matchMedia('(display-mode: standalone)').matches;
-    var porSafari = raiz.navigator.standalone === true; // propiedad exclusiva de iOS
+    const porMediaQuery = raiz.matchMedia && raiz.matchMedia('(display-mode: standalone)').matches;
+    const porSafari = raiz.navigator.standalone === true; // propiedad exclusiva de iOS
     return Boolean(porMediaQuery || porSafari);
   }
 
@@ -35,9 +35,9 @@
    * real porque tiene pantalla táctil (maxTouchPoints > 1).
    */
   function esIOS() {
-    var nav = raiz.navigator;
-    var porUserAgent = /iphone|ipad|ipod/i.test(nav.userAgent || '');
-    var esIPadModerno = nav.platform === 'MacIntel' && nav.maxTouchPoints > 1;
+    const nav = raiz.navigator;
+    const porUserAgent = /iphone|ipad|ipod/i.test(nav.userAgent || '');
+    const esIPadModerno = nav.platform === 'MacIntel' && nav.maxTouchPoints > 1;
     return porUserAgent || esIPadModerno;
   }
 
@@ -68,7 +68,7 @@
       if (esIOS()) { mostrarInstruccionesIOS(true); }
       return Promise.resolve('no-disponible');
     }
-    var evento = eventoInstalacion;
+    const evento = eventoInstalacion;
     eventoInstalacion = null; // prompt() solo se puede usar una vez por evento
     botonInstalar().hidden = true;
     evento.prompt();
@@ -97,9 +97,9 @@
    * @param {boolean} forzar  true = mostrarla aunque el usuario la haya cerrado antes (botón "¿Cómo instalar?")
    */
   function mostrarInstruccionesIOS(forzar) {
-    var tarjeta = document.getElementById('tarjeta-ios');
+    const tarjeta = document.getElementById('tarjeta-ios');
     if (!tarjeta || esStandalone()) { return; }
-    var cerrada = false;
+    let cerrada = false;
     try { cerrada = raiz.localStorage.getItem(CLAVE_IOS_CERRADA) === '1'; } catch (e) { cerrada = false; }
     if (cerrada && !forzar) { return; }
     tarjeta.hidden = false;

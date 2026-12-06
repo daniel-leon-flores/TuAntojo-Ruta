@@ -64,6 +64,7 @@ el repo (excepto `.git/` y `node_modules/`) y **falla con código 1** si encuent
 - nombres de librerías prohibidas en `src=`, `require(` o `importScripts(`
 - `href="/`, `src="/`, `fetch('/`, `fetch("/` o rutas absolutas al propio dominio
 - `type="module"`
+- declaraciones con `var` (**prohibido en todo el repo**: usa `const`, o `let` solo si la variable se reasigna; ver 1.5)
 
 Ejecuta `node tools/verificar-restricciones.js` **al terminar cada fase** y corrige todo hallazgo antes de reportar.
 

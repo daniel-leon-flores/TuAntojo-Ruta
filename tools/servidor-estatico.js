@@ -11,15 +11,15 @@
  */
 'use strict';
 
-var http = require('http');
-var fs = require('fs');
-var path = require('path');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
 
-var PUERTO = Number(process.env.PUERTO) || 5050;
-var PREFIJO = '/tuantojo-ruta/';
-var RAIZ = path.join(__dirname, '..');
+const PUERTO = Number(process.env.PUERTO) || 5050;
+const PREFIJO = '/tuantojo-ruta/';
+const RAIZ = path.join(__dirname, '..');
 
-var TIPOS = {
+const TIPOS = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -33,7 +33,7 @@ var TIPOS = {
 };
 
 // Carpetas que no se publican (equivalente a no subirlas a Pages o a que no sirvan al navegador).
-var BLOQUEADAS = ['.git', 'node_modules', 'backend/data'];
+const BLOQUEADAS = ['.git', 'node_modules', 'backend/data'];
 
 function responder(res, codigo, texto) {
   res.writeHead(codigo, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -41,7 +41,7 @@ function responder(res, codigo, texto) {
 }
 
 http.createServer(function (req, res) {
-  var ruta = decodeURIComponent(req.url.split('?')[0]);
+  const ruta = decodeURIComponent(req.url.split('?')[0]);
 
   if (ruta === '/' || ruta === PREFIJO.slice(0, -1)) {
     res.writeHead(302, { Location: PREFIJO });
@@ -51,13 +51,13 @@ http.createServer(function (req, res) {
     return responder(res, 404, '404 – fuera de ' + PREFIJO + ' (¿una ruta absoluta?): ' + ruta);
   }
 
-  var relativa = path.normalize(ruta.slice(PREFIJO.length)).replace(/^([\\/])+/, '');
-  var relativaPosix = relativa.split(path.sep).join('/');
+  const relativa = path.normalize(ruta.slice(PREFIJO.length)).replace(/^([\\/])+/, '');
+  const relativaPosix = relativa.split(path.sep).join('/');
   if (relativa.indexOf('..') === 0 || BLOQUEADAS.some(function (b) { return relativaPosix.indexOf(b) === 0; })) {
     return responder(res, 403, '403');
   }
 
-  var archivo = path.join(RAIZ, relativa);
+  let archivo = path.join(RAIZ, relativa);
   fs.stat(archivo, function (errorStat, info) {
     if (!errorStat && info.isDirectory()) {
       archivo = path.join(archivo, 'index.html');

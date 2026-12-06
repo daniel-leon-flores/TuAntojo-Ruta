@@ -30,24 +30,24 @@
    * con Math.random().
    */
   function uuid() {
-    var cripto = raiz.crypto;
+    const cripto = raiz.crypto;
     if (cripto && typeof cripto.randomUUID === 'function') {
       return cripto.randomUUID();
     }
 
-    var bytes = new Uint8Array(16);
+    const bytes = new Uint8Array(16);
     if (cripto && typeof cripto.getRandomValues === 'function') {
       cripto.getRandomValues(bytes);
     } else {
-      for (var i = 0; i < 16; i++) {
+      for (let i = 0; i < 16; i++) {
         bytes[i] = Math.floor(Math.random() * 256);
       }
     }
     bytes[6] = (bytes[6] & 0x0f) | 0x40; // versión 4
     bytes[8] = (bytes[8] & 0x3f) | 0x80; // variante RFC 4122
 
-    var hex = '';
-    for (var j = 0; j < 16; j++) {
+    let hex = '';
+    for (let j = 0; j < 16; j++) {
       hex += (bytes[j] + 0x100).toString(16).slice(1);
     }
     return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' +
@@ -60,7 +60,7 @@
 
   /** Fecha y hora legibles: "05/12/2026, 11:30". */
   function fechaHoraMX(fecha) {
-    var f = fecha ? new Date(fecha) : new Date();
+    const f = fecha ? new Date(fecha) : new Date();
     return new Intl.DateTimeFormat('es-MX', {
       timeZone: zonaHoraria(),
       day: '2-digit', month: '2-digit', year: 'numeric',
@@ -70,7 +70,7 @@
 
   /** Solo la hora: "11:30". */
   function horaMX(fecha) {
-    var f = fecha ? new Date(fecha) : new Date();
+    const f = fecha ? new Date(fecha) : new Date();
     return new Intl.DateTimeFormat('es-MX', {
       timeZone: zonaHoraria(), hour: '2-digit', minute: '2-digit'
     }).format(f);
@@ -82,7 +82,7 @@
    * Se usa para "visitas del día", el consolidado y el folio local.
    */
   function diaMX(fecha) {
-    var f = fecha ? new Date(fecha) : new Date();
+    const f = fecha ? new Date(fecha) : new Date();
     // El formato en-CA produce AAAA-MM-DD.
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: zonaHoraria(), year: 'numeric', month: '2-digit', day: '2-digit'
@@ -101,9 +101,9 @@
 
   /** 1536 → "1.5 KB". */
   function formatoBytes(bytes) {
-    var valor = Number(bytes) || 0;
-    var unidades = ['B', 'KB', 'MB', 'GB'];
-    var i = 0;
+    let valor = Number(bytes) || 0;
+    const unidades = ['B', 'KB', 'MB', 'GB'];
+    let i = 0;
     while (valor >= 1024 && i < unidades.length - 1) {
       valor = valor / 1024;
       i++;
@@ -117,7 +117,7 @@
 
   /** Construye la URL completa de un endpoint: urlApi('productos') → <API_BASE>/api/productos */
   function urlApi(ruta) {
-    var base = String(config().API_BASE || '').replace(/\/+$/, '');
+    const base = String(config().API_BASE || '').replace(/\/+$/, '');
     return base + '/api/' + String(ruta || '').replace(/^\/+/, '');
   }
 
@@ -131,21 +131,21 @@
    * La bandera `terminado` evita resolver/rechazar dos veces.
    */
   function fetchConTimeout(recurso, opciones, ms) {
-    var limite = ms || config().FETCH_TIMEOUT_MS || 8000;
+    const limite = ms || config().FETCH_TIMEOUT_MS || 8000;
 
     return new Promise(function (resolve, reject) {
-      var controlador = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      var opcionesFinales = Object.assign({}, opciones || {});
+      const controlador = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const opcionesFinales = Object.assign({}, opciones || {});
       if (controlador) {
         opcionesFinales.signal = controlador.signal;
       }
-      var terminado = false;
+      let terminado = false;
 
-      var temporizador = setTimeout(function () {
+      const temporizador = setTimeout(function () {
         if (terminado) { return; }
         terminado = true;
         if (controlador) { controlador.abort(); }
-        var error = new Error('La solicitud tardó más de ' + limite + ' ms');
+        const error = new Error('La solicitud tardó más de ' + limite + ' ms');
         error.codigo = 'TIEMPO_AGOTADO';
         reject(error);
       }, limite);
@@ -178,7 +178,7 @@
             return respuesta ? respuesta.clone().blob().then(function (b) { return b.size; }) : 0;
           });
         })).then(function (tamanos) {
-          var total = tamanos.reduce(function (suma, t) { return suma + t; }, 0);
+          const total = tamanos.reduce(function (suma, t) { return suma + t; }, 0);
           return { nombre: nombre, entradas: solicitudes.length, bytes: total };
         });
       });
@@ -195,12 +195,12 @@
       return Promise.resolve([]);
     }
     return caches.keys().then(function (nombres) {
-      var propias = nombres.filter(function (n) { return !prefijo || n.indexOf(prefijo) === 0; });
+      const propias = nombres.filter(function (n) { return !prefijo || n.indexOf(prefijo) === 0; });
       return Promise.all(propias.map(medirCache));
     });
   }
 
-  var Util = {
+  const Util = {
     uuid: uuid,
     fechaHoraMX: fechaHoraMX,
     horaMX: horaMX,
