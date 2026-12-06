@@ -1,16 +1,58 @@
 <!-- Vista: Panel de supervisión · Integrante 4 · controlador: js/vistas/supervisor.js -->
 <section class="vista" data-vista="supervisor">
   <h1>Panel del día</h1>
-  <p class="vista-subtitulo">Indicadores operativos y consolidado de pedidos para almacén.</p>
+  <p class="vista-subtitulo">
+    Indicadores operativos del día y consolidado por SKU para almacén. Los datos LOCALES provienen
+    de IndexedDB (ventas registradas en este dispositivo). Los datos del SERVIDOR se consultan con
+    la estrategia Network First (cache con TTL).
+  </p>
 
-  <div class="tarjeta tarjeta-construccion">
-    <h2>🚧 En construcción (Fase 3 · Integrante 4)</h2>
-    <ul>
-      <li>Visitas completadas · en sitio / fuera de rango / manual</li>
-      <li>Monto vendido · contado vs. crédito</li>
-      <li>Estados de exhibidor y exhibidores que requieren mantenimiento (con foto)</li>
-      <li>Pendientes de sincronizar</li>
-      <li>Consolidado por SKU para almacén · fuente de datos (local / servidor) y hora</li>
-    </ul>
+  <div class="tarjeta">
+    <div class="acciones">
+      <label for="sup-fecha" class="etiqueta">Fecha</label>
+      <input id="sup-fecha" type="date" class="campo">
+      <button id="sup-btn-actualizar" type="button" class="boton boton-secundario">↻ Actualizar</button>
+      <label><input id="sup-usar-servidor" type="checkbox"> Combinar con datos del servidor</label>
+    </div>
+    <p id="sup-fuente" class="vista-subtitulo">Fuente: local · Actualizado: —</p>
   </div>
+
+  <!-- KPIs principales -->
+  <div class="rejilla rejilla-kpi">
+    <article class="tarjeta kpi">
+      <h3>Visitas completadas</h3>
+      <strong id="sup-kpi-visitas" class="kpi-num">0</strong>
+      <small id="sup-kpi-pendientes" class="vista-subtitulo">0 pendiente(s) por sincronizar</small>
+    </article>
+    <article class="tarjeta kpi">
+      <h3>Monto vendido</h3>
+      <strong id="sup-kpi-monto" class="kpi-num">$0.00</strong>
+      <small id="sup-kpi-pagos" class="vista-subtitulo">—</small>
+    </article>
+    <article class="tarjeta kpi">
+      <h3>Exhibidores con mantenimiento</h3>
+      <strong id="sup-kpi-mant" class="kpi-num">0</strong>
+      <small class="vista-subtitulo">Solicitudes del día</small>
+    </article>
+  </div>
+
+  <!-- Validación de presencia -->
+  <article class="tarjeta">
+    <h2>Validación de presencia (RN-01 / RN-02)</h2>
+    <div id="sup-barras-geocerca" class="grafica-barras" aria-label="Distribución de la validación GPS"></div>
+  </article>
+
+  <!-- Estados de exhibidor -->
+  <article class="tarjeta">
+    <h2>Estado del exhibidor</h2>
+    <div id="sup-barras-exhibidor" class="grafica-barras" aria-label="Distribución del estado de exhibidores"></div>
+    <h3>Exhibidores que requieren mantenimiento</h3>
+    <ul id="sup-mantenimiento" class="lista-mantenimiento" aria-live="polite"></ul>
+  </article>
+
+  <!-- Consolidado por SKU -->
+  <article class="tarjeta">
+    <h2>Consolidado por SKU (para almacén)</h2>
+    <div id="sup-consolidado" class="tabla-contenedor" aria-live="polite"></div>
+  </article>
 </section>
