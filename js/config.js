@@ -14,6 +14,13 @@
   const host = (raiz.location && raiz.location.hostname) || '';
   const esLocal = host === 'localhost' || host === '127.0.0.1';
 
+  // Backend desplegado (Render). Reemplaza por la URL real de tu servicio.
+  const URL_BACKEND_DESPLEGADO = 'https://tuantojo-ruta-api.onrender.com';
+
+  // true = al abrir la app en localhost, usar el backend desplegado en lugar de http://localhost:3000.
+  // Déjalo en false para trabajar con tu backend local; el sitio publicado ignora este valor.
+  const USAR_BACKEND_DESPLEGADO = true;
+
   // ---------------------------------------------------------------------------
   // Versiones
   // ---------------------------------------------------------------------------
@@ -41,9 +48,9 @@
     // -------------------------------------------------------------------------
     // Backend REST
     // -------------------------------------------------------------------------
-    // Local: el backend corre en el puerto 3000 del mismo equipo.
-    // Producción: TODO (Fase 6) reemplazar por la URL HTTPS real del backend desplegado.
-    API_BASE: esLocal ? 'http://' + host + ':3000' : 'https://tuantojo-ruta-api.onrender.com',
+    // Producción: URL HTTPS de tu servicio en Render (sin "/" al final y sin "/api").
+    // Local: el backend corre en el puerto 3000 del mismo equipo, salvo que USAR_BACKEND_DESPLEGADO sea true.
+    API_BASE: (esLocal && !USAR_BACKEND_DESPLEGADO) ? 'http://' + host + ':3000' : URL_BACKEND_DESPLEGADO,
     FETCH_TIMEOUT_MS: 8000,          // tiempo máximo para POST de visitas y catálogos
     HISTORIAL_TIMEOUT_MS: 5000,      // Network First del historial: si tarda más, se usa la copia
 
