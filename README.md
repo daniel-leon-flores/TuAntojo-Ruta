@@ -80,7 +80,7 @@ Mensajes página ↔ Service Worker: `SKIP_WAITING`, `OBTENER_VERSION`, `ESTADO_
 ### Hardware ético
 
 - Ningún sensor se enciende al cargar: GPS y cámara solo se invocan dentro del clic en "Permitir" de la tarjeta
-  de pre-permiso (qué se pide, para qué, qué no se hace). "Ahora no" lleva a confirmar con el código de la tienda
+  de pre-permiso (qué se pide, para qué, qué no se hace). "Ahora no" lleva a confirmar con una selfie en la tienda
   (ubicación) o explica que con exhibidor vacío o invadido no se puede cerrar sin foto (cámara).
 - `Camara.alternar()` y `Camara.detener()` hacen `track.stop()` de **todas** las pistas; la cámara también se apaga al
   cambiar de pantalla, con `visibilitychange → hidden` y con `pagehide`. El `<video>` lleva `autoplay playsinline muted`.
@@ -90,9 +90,11 @@ Mensajes página ↔ Service Worker: `SKIP_WAITING`, `OBTENER_VERSION`, `ESTADO_
 ### Decisiones donde el enunciado no detalla
 
 - **Precisión peor a 50 m:** se intenta mejorar con `watchPosition` hasta `GPS_TIMEOUT_MS`; si sigue peor se
-  guardan las coordenadas, `validacionGeocerca = 'manual'` y se exige el código de la tienda con la justificación
+  guardan las coordenadas, `validacionGeocerca = 'manual'` y se exige la selfie del Plan B con la justificación
   `precision_insuficiente`.
-- **Permiso denegado, sin GPS o tiempo agotado:** `manual` con código de la tienda obligatorio.
+- **Permiso denegado, sin GPS o tiempo agotado:** `manual` con selfie obligatoria (Plan B): foto de la cámara frontal donde se
+  vea al preventista y parte de la fachada. Sustituye al código de la tienda, que era un dato público. Pasa por el mismo canvas
+  de RN-06 y el listado del servidor no la incluye (`tieneSelfie`); se consulta con `GET /api/visitas/:idVisita`.
 - **Fuera de rango:** el motivo se guarda en `motivoFueraRango` (≥ `MIN_CARACTERES_MOTIVO` caracteres), separado de los comentarios del anaquel.
 - **Dinero:** se calcula en centavos enteros y se guarda en pesos con 2 decimales.
 - **Lenguaje de la interfaz:** la app no muestra términos técnicos; los valores guardados (`en_sitio`, `vacio`…)

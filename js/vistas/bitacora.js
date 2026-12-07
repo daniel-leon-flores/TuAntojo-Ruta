@@ -6,7 +6,7 @@
  *            NO sincronizadas y purgar el historial sincronizado (RN-07 en la UI).
  *            Todos los textos están en lenguaje cotidiano: la persona usuaria no ve términos técnicos.
  * Requisitos que cubre: 5.C (bitácora del Outbox), RN-07 (candado en sincronizadas), Problema 4,
- *                       Problema 2 y RN-05 (ver la foto del exhibidor de cada visita)
+ *                       Problema 2 y RN-05 (ver la foto del exhibidor de cada visita), RN-01 (ver la selfie del Plan B)
  */
 (function (raiz) {
   'use strict';
@@ -14,7 +14,27 @@
   const ESTADOS = raiz.DB.ESTADOS_SYNC;
   const FILTRO_TODOS = 'todos';
   // Valores de `data-accion` de los botones de cada tarjeta.
-  const ACCIONES = { REINTENTAR: 'reintentar', ELIMINAR: 'eliminar', VER_FOTO: 'ver-foto' };
+  const ACCIONES = { REINTENTAR: 'reintentar', ELIMINAR: 'eliminar', VER_FOTO: 'ver-foto', VER_SELFIE: 'ver-selfie' };
+
+  // Las dos imágenes que se pueden ver en cada tarjeta. Ambas funcionan igual (se piden solo al pulsar el botón);
+  // solo cambian los textos, el ícono y de dónde se saca la imagen de la visita completa.
+  const IMAGEN_EXHIBIDOR = {
+    accion: ACCIONES.VER_FOTO, icono: 'imagen', nombre: 'la foto',
+    textoVer: ' Ver foto del exhibidor', textoOcultar: ' Ocultar foto del exhibidor',
+    textoAlternativo: 'Foto del exhibidor de ',
+    existeEn: function (resumen) { return resumen.tieneFoto; },
+    extraerDe: function (visita) { return imagenValida(visita && visita.observacionesAnaquel, 'evidenciaFotoBase64'); }
+  };
+  const IMAGEN_SELFIE = {
+    accion: ACCIONES.VER_SELFIE, icono: 'camara', nombre: 'la selfie',
+    textoVer: ' Ver selfie', textoOcultar: ' Ocultar selfie',
+    textoAlternativo: 'Selfie del preventista en ',
+    existeEn: function (resumen) { return resumen.tieneSelfie; },
+    extraerDe: function (visita) {
+      return imagenValida(visita && visita.registroVisita && visita.registroVisita.planB, 'selfieBase64');
+    }
+  };
+  const IMAGENES = [IMAGEN_EXHIBIDOR, IMAGEN_SELFIE];
 
   let contenedor = null;
   let cancelarSuscripcion = null;
@@ -49,27 +69,38 @@
         raiz.UI.escaparHtml(resumen.idVisita) + '">' + raiz.Iconos.html('eliminar') + ' Eliminar</button></div>';
   }
 
-  /** Texto del botón de la foto según si está abierta o cerrada. */
-  function textoBotonFoto(abierta) {
-    const texto = abierta ? ' Ocultar foto del exhibidor' : ' Ver foto del exhibidor';
-    return raiz.Iconos.html('imagen') + texto;
+  /** Texto del botón según si la imagen está abierta o cerrada. */
+  function textoBotonFoto(abierta, imagen) {
+    return raiz.Iconos.html(imagen.icono) + (abierta ? imagen.textoOcultar : imagen.textoVer);
+  }
+
+  /** Devuelve la imagen (data URL) que está en `objeto[campo]`; null si no hay una válida. */
+  function imagenValida(objeto, campo) {
+    const imagen = objeto && objeto[campo];
+    if (typeof imagen === 'string' && imagen.indexOf('data:image/') === 0) { return imagen; }
+    return null;
   }
 
   /**
-   * Botón para ver la foto y el espacio (oculto) donde se pinta. Aparece en toda visita que tenga foto:
-   * la obligatoria de RN-05 (exhibidor vacío o invadido) y la opcional de un exhibidor en buen estado.
-   * Una visita sin foto no muestra el botón (no hay nada que ver).
+   * Botón para ver una imagen y el espacio (oculto) donde se pinta. Aparece solo si la visita la tiene:
+   * la foto del exhibidor (obligatoria en RN-05 si está vacío o invadido, opcional si está en buen estado)
+   * y la selfie del Plan B (RN-01, solo en visitas sin ubicación confiable).
    * DEFENSA: no se carga la foto al pintar la lista; solo al pulsar el botón, para no leer ni descargar
    * todas las fotos (pesan decenas de KB cada una) cuando la persona solo quiere ver la lista.
    * Ver la foto no la modifica, por eso el botón también aparece en visitas enviadas (RN-07 sigue intacta).
    */
-  function seccionFoto(resumen) {
-    if (!resumen.tieneFoto) { return ''; }
+  function seccionFoto(resumen, imagen) {
+    if (!imagen.existeEn(resumen)) { return ''; }
     const idVisita = raiz.UI.escaparHtml(resumen.idVisita);
     return '<div class="bit-foto">' +
       '<button class="boton boton-secundario" type="button" aria-expanded="false" data-accion="' +
-        ACCIONES.VER_FOTO + '" data-id="' + idVisita + '">' + textoBotonFoto(false) + '</button>' +
+        imagen.accion + '" data-id="' + idVisita + '">' + textoBotonFoto(false, imagen) + '</button>' +
       '<div class="bit-foto-contenido" hidden></div></div>';
+  }
+
+  /** Los botones de imagen de una tarjeta (exhibidor y selfie, los que apliquen). */
+  function seccionesDeImagenes(resumen) {
+    return IMAGENES.map(function (imagen) { return seccionFoto(resumen, imagen); }).join('');
   }
 
   /** Arma una tarjeta a partir del resumen SIN foto que guarda `DB.encolarVisita`. */
@@ -83,14 +114,14 @@
       '<dt>Total del pedido</dt><dd>' + raiz.Util.formatoMoneda(resumen.totalPedido) + '</dd>',
       '<dt>Pago</dt><dd>' + raiz.UI.escaparHtml(
         resumen.metodoPago ? raiz.UI.etiqueta('pago', resumen.metodoPago) : 'Sin pedido') + '</dd>',
-      '<dt>Ubicación</dt><dd>' + raiz.UI.escaparHtml(raiz.UI.etiqueta('ubicacion', resumen.validacionGeocerca)) + '</dd>',
+      '<dt>Ubicación</dt><dd>' + raiz.UI.escaparHtml(raiz.UI.etiquetaUbicacion(resumen.validacionGeocerca, resumen.tieneSelfie)) + '</dd>',
       '<dt>Exhibidor</dt><dd>' + raiz.UI.escaparHtml(raiz.UI.etiqueta('exhibidor', resumen.estadoExhibidor)) +
         (resumen.tieneFoto ? ' ' + raiz.Iconos.html('camara', { tamano: 16 }) : '') + '</dd>'
     ];
     if (resumen.ultimoError) {
       partes.push('<dt>Problema</dt><dd>' + raiz.UI.escaparHtml(resumen.ultimoError) + '</dd>');
     }
-    partes.push('</dl>', seccionFoto(resumen), botonesDeAccion(resumen), '</article>');
+    partes.push('</dl>', seccionesDeImagenes(resumen), botonesDeAccion(resumen), '</article>');
     return partes.join('');
   }
 
@@ -238,30 +269,23 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Foto del exhibidor (solo lectura)
+  // Foto del exhibidor y selfie (solo lectura)
   // ---------------------------------------------------------------------------
 
-  /** Saca la foto de una visita completa; null si no tiene una imagen válida. */
-  function fotoDeVisita(visita) {
-    const anaquel = (visita && visita.observacionesAnaquel) || {};
-    const foto = anaquel.evidenciaFotoBase64;
-    if (typeof foto === 'string' && foto.indexOf('data:image/') === 0) { return foto; }
-    return null;
-  }
-
   /**
-   * Busca la foto primero en el teléfono (outbox_visitas, funciona sin internet) y, si ya no está
+   * Busca la imagen primero en el teléfono (outbox_visitas, funciona sin internet) y, si ya no está
    * (se borró el historial enviado o la visita es de otro dispositivo), la pide a la oficina.
-   * DEFENSA: `bitacora_local` no guarda fotos (es un resumen ligero); la foto vive en el outbox o en el servidor.
+   * DEFENSA: `bitacora_local` no guarda fotos (es un resumen ligero); la imagen vive en el outbox o en el servidor.
    * @param {string} idVisita
-   * @returns {Promise<string|null>} la foto en base64 o null si no se encontró
+   * @param {Object} imagen IMAGEN_EXHIBIDOR o IMAGEN_SELFIE: dice de qué parte de la visita sacarla
+   * @returns {Promise<string|null>} la imagen en base64 o null si no se encontró
    */
-  function buscarFoto(idVisita) {
+  function buscarFoto(idVisita, imagen) {
     return raiz.DB.obtener(raiz.DB.STORES.OUTBOX, idVisita)
       .then(function (visitaLocal) {
-        const fotoLocal = fotoDeVisita(visitaLocal);
+        const fotoLocal = imagen.extraerDe(visitaLocal);
         if (fotoLocal) { return fotoLocal; }
-        return raiz.HistorialServidor.pedirVisita(idVisita).then(fotoDeVisita);
+        return raiz.HistorialServidor.pedirVisita(idVisita).then(imagen.extraerDe);
       });
   }
 
@@ -273,34 +297,34 @@
   }
 
   /** Pinta la foto encontrada o un mensaje que explica por qué no se puede ver. */
-  function pintarFoto(caja, foto, idVisita) {
+  function pintarFoto(caja, foto, idVisita, imagen) {
     if (foto) {
       caja.innerHTML = '<img class="bit-foto-imagen" src="' + raiz.UI.escaparHtml(foto) +
-        '" alt="Foto del exhibidor de ' + raiz.UI.escaparHtml(nombreTiendaDe(idVisita)) + '">';
+        '" alt="' + imagen.textoAlternativo + raiz.UI.escaparHtml(nombreTiendaDe(idVisita)) + '">';
       caja.setAttribute('data-cargada', 'si');
       return;
     }
     const mensaje = raiz.navigator.onLine === false
-      ? 'Sin conexión: la foto está guardada en la oficina. Vuelve a intentarlo con internet.'
-      : 'No se encontró la foto de esta visita.';
+      ? 'Sin conexión: ' + imagen.nombre + ' está guardada en la oficina. Vuelve a intentarlo con internet.'
+      : 'No se encontró ' + imagen.nombre + ' de esta visita.';
     caja.innerHTML = '<p class="alerta alerta-aviso">' + mensaje + '</p>';
   }
 
-  /** Abre o cierra la foto de una tarjeta. Solo la busca la primera vez que se abre. */
-  function alternarFoto(boton, idVisita) {
+  /** Abre o cierra una imagen de la tarjeta. Solo la busca la primera vez que se abre. */
+  function alternarFoto(boton, idVisita, imagen) {
     const caja = boton.parentNode.querySelector('.bit-foto-contenido');
     const abrir = caja.hidden;
     caja.hidden = !abrir;
     boton.setAttribute('aria-expanded', String(abrir));
-    boton.innerHTML = textoBotonFoto(abrir);
+    boton.innerHTML = textoBotonFoto(abrir, imagen);
     if (!abrir || caja.getAttribute('data-cargada') === 'si') { return; }
 
-    caja.innerHTML = '<p class="vista-subtitulo">Buscando la foto…</p>';
-    buscarFoto(idVisita)
-      .then(function (foto) { pintarFoto(caja, foto, idVisita); })
+    caja.innerHTML = '<p class="vista-subtitulo">Buscando ' + imagen.nombre + '…</p>';
+    buscarFoto(idVisita, imagen)
+      .then(function (foto) { pintarFoto(caja, foto, idVisita, imagen); })
       .catch(function (error) {
-        console.error('[BITACORA] No se pudo leer la foto:', error.message);
-        caja.innerHTML = '<p class="alerta alerta-error">No se pudo mostrar la foto. Intenta de nuevo.</p>';
+        console.error('[BITACORA] No se pudo leer la imagen:', error.message);
+        caja.innerHTML = '<p class="alerta alerta-error">No se pudo mostrar ' + imagen.nombre + '. Intenta de nuevo.</p>';
       });
   }
 
@@ -314,7 +338,9 @@
     } else if (accion === ACCIONES.ELIMINAR) {
       eliminar(idVisita);
     } else if (accion === ACCIONES.VER_FOTO) {
-      alternarFoto(boton, idVisita);
+      alternarFoto(boton, idVisita, IMAGEN_EXHIBIDOR);
+    } else if (accion === ACCIONES.VER_SELFIE) {
+      alternarFoto(boton, idVisita, IMAGEN_SELFIE);
     }
   }
 

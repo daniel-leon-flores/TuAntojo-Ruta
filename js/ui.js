@@ -93,7 +93,8 @@
     ubicacion: {
       en_sitio: 'En la tienda',
       fuera_rango: 'Lejos de la tienda',
-      manual: 'Confirmada con el código',
+      manual: 'Confirmada sin ubicación',
+      manual_selfie: 'Confirmada con selfie',
       sin_dato: 'Sin dato'
     },
     exhibidor: {
@@ -121,11 +122,25 @@
     return traducciones[valor] || valor;
   }
 
+  /**
+   * Texto de la ubicación de una visita.
+   * DEFENSA: `manual` ya existía antes de la selfie (entonces se confirmaba con el código de la tienda), así que
+   * solo se dice "con selfie" cuando la visita realmente la tiene; las anteriores quedan como "sin ubicación".
+   * @param {string} validacionGeocerca 'en_sitio' | 'fuera_rango' | 'manual'
+   * @param {boolean} tieneSelfie true si la visita guardó la selfie del Plan B
+   * @returns {string} texto para mostrar
+   */
+  function etiquetaUbicacion(validacionGeocerca, tieneSelfie) {
+    if (validacionGeocerca === 'manual' && tieneSelfie) { return etiqueta('ubicacion', 'manual_selfie'); }
+    return etiqueta('ubicacion', validacionGeocerca);
+  }
+
   raiz.UI = {
     escaparHtml: escaparHtml,
     toast: toast,
     confirmar: confirmar,
     ETIQUETAS: ETIQUETAS,
-    etiqueta: etiqueta
+    etiqueta: etiqueta,
+    etiquetaUbicacion: etiquetaUbicacion
   };
 })(self);

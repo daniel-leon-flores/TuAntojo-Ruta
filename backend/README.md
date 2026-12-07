@@ -45,7 +45,7 @@ Service Worker funciona sin HTTPS.
 | GET | `/api/productos` | Arreglo de productos; `imagenUrl` apunta a `/api/imagenes/:sku` |
 | GET | `/api/imagenes/:sku` | Imagen del producto (guardada en PostgreSQL) |
 | POST | `/api/visitas` | `201` creada · `200 { duplicado: true }` si el `idVisita` ya existe · `422 { errores }` si viola reglas · `400` JSON/fecha inválidos · `413` cuerpo > 6 MB |
-| GET | `/api/visitas?fecha=AAAA-MM-DD` | Visitas del día **sin foto** (`tieneFoto: true/false`) |
+| GET | `/api/visitas?fecha=AAAA-MM-DD` | Visitas del día **sin fotos** (`tieneFoto` del exhibidor y `tieneSelfie` del Plan B: true/false) |
 | GET | `/api/visitas/:idVisita` | Visita completa **con foto** |
 | GET | `/api/consolidado?fecha=AAAA-MM-DD` | Cantidades y montos por SKU (para almacén) |
 

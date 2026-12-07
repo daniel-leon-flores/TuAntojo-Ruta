@@ -12,6 +12,7 @@ const baseDatos = require('./conexion');
 
 const ZONA_HORARIA = 'America/Mexico_City';
 const RUTA_FOTO = '{observacionesAnaquel,evidenciaFotoBase64}';
+const RUTA_SELFIE = '{registroVisita,planB,selfieBase64}';
 
 // Las columnas se renombran con comillas ("idTienda") para que el resultado ya tenga forma de JSON de la API.
 const COLUMNAS_ESTABLECIMIENTO = `
@@ -117,12 +118,16 @@ function obtenerVisita(idVisita) {
     .then(function (resultado) { return resultado.filas.length ? resultado.filas[0].documento : null; });
 }
 
-/** Listado SIN fotos: PostgreSQL quita la foto del JSONB y avisa si había una (tieneFoto). */
+/**
+ * Listado SIN fotos: PostgreSQL quita del JSONB la foto del exhibidor y la selfie del Plan B, y avisa si
+ * había alguna (tieneFoto / tieneSelfie). Así el listado no manda cientos de KB por visita.
+ */
 function listarVisitas(fecha) {
   const filtroDia = fecha ? 'WHERE (fecha_creacion AT TIME ZONE $2)::date = $1::date' : '';
   const sql = `
-    SELECT (documento #- '${RUTA_FOTO}') AS documento,
-           (documento #>> '${RUTA_FOTO}') IS NOT NULL AS "tieneFoto"
+    SELECT ((documento #- '${RUTA_FOTO}') #- '${RUTA_SELFIE}') AS documento,
+           (documento #>> '${RUTA_FOTO}') IS NOT NULL AS "tieneFoto",
+           (documento #>> '${RUTA_SELFIE}') IS NOT NULL AS "tieneSelfie"
     FROM visitas ${filtroDia}
     ORDER BY fecha_creacion`;
   const parametros = fecha ? [fecha, ZONA_HORARIA] : [];
@@ -132,6 +137,10 @@ function listarVisitas(fecha) {
       if (visita.observacionesAnaquel) {
         visita.observacionesAnaquel.tieneFoto = fila.tieneFoto;
         visita.observacionesAnaquel.evidenciaFotoBase64 = null;
+      }
+      if (visita.registroVisita && visita.registroVisita.planB) {
+        visita.registroVisita.planB.tieneSelfie = fila.tieneSelfie;
+        visita.registroVisita.planB.selfieBase64 = null;
       }
       return visita;
     });
