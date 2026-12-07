@@ -50,7 +50,7 @@
   }
 
   /**
-   * Una sola visita COMPLETA, con foto (GET /api/visitas/:idVisita). Sirve para ver la foto del exhibidor
+   * Una sola visita COMPLETA, con foto (GET /api/visitas/:idVisita). Sirve para ver la foto del exhibidor o la selfie
    * cuando ya no está en este teléfono (se borró el historial enviado o la tomó otro dispositivo).
    * Nunca rechaza la promesa: sin internet y sin copia guardada (el SW responde 503) regresa null.
    * DEFENSA: la foto se pide solo cuando la persona la quiere ver; el listado viaja sin fotos para
@@ -74,10 +74,12 @@
   function resumirVisita(visita) {
     const resumen = DB.resumenParaBitacora(visita);
     const anaquel = visita.observacionesAnaquel || {};
+    const planB = (visita.registroVisita && visita.registroVisita.planB) || {};
     // Si está en el servidor, ya está sincronizada (el servidor la guarda con ese estatus).
     resumen.estatusSync = DB.ESTADOS_SYNC.SINCRONIZADO;
-    // El servidor quita la foto del listado, pero avisa si la tiene.
+    // El servidor quita las fotos del listado, pero avisa si las tiene.
     resumen.tieneFoto = Boolean(anaquel.tieneFoto);
+    resumen.tieneSelfie = Boolean(planB.tieneSelfie);
     return resumen;
   }
 

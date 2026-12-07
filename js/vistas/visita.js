@@ -939,12 +939,12 @@
   }
 
   function textoUbicacionResumen(registro) {
-    const partes = [UI.etiqueta('ubicacion', registro.validacionGeocerca)];
+    const conSelfie = Boolean(registro.planB && registro.planB.selfieBase64);
+    const partes = [UI.etiquetaUbicacion(registro.validacionGeocerca, conSelfie)];
     if (registro.distanciaMetros !== null && registro.distanciaMetros !== undefined) {
       partes.push('a ' + registro.distanciaMetros + ' m de la tienda');
     }
     if (registro.motivoFueraRango) { partes.push('motivo: ' + registro.motivoFueraRango); }
-    if (registro.planB) { partes.push('con selfie'); }
     return UI.escaparHtml(partes.join(' · '));
   }
 
