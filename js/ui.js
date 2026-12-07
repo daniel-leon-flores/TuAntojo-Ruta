@@ -93,7 +93,7 @@
     ubicacion: {
       en_sitio: 'En la tienda',
       fuera_rango: 'Lejos de la tienda',
-      manual: 'Confirmada con el código',
+      manual: 'Confirmada con selfie',
       sin_dato: 'Sin dato'
     },
     exhibidor: {

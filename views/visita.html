@@ -42,9 +42,7 @@
     </div>
 
     <div id="vis-plan-b" class="campo-grupo" hidden>
-      <p id="vis-plan-b-explicacion" class="alerta alerta-aviso">No pudimos comprobar dónde estás. Escribe el código que aparece en el letrero de la tienda.</p>
-      <label for="vis-plan-codigo" class="etiqueta">Código de la tienda</label>
-      <input id="vis-plan-codigo" class="campo" type="text" placeholder="Ej. T001" autocomplete="off">
+      <p id="vis-plan-b-explicacion" class="alerta alerta-aviso">No pudimos comprobar dónde estás. Tómate una selfie donde se vea tu cara y parte de la fachada de la tienda.</p>
       <label for="vis-plan-justificacion" class="etiqueta">¿Por qué no se pudo usar la ubicación?</label>
       <select id="vis-plan-justificacion" class="campo">
         <option value="permiso_denegado">No di permiso de ubicación</option>
@@ -53,6 +51,43 @@
         <option value="precision_insuficiente">La ubicación no es lo bastante exacta</option>
         <option value="dispositivo_sin_gps">Mi teléfono no tiene ubicación</option>
       </select>
+
+      <h3 class="subtitulo-foto">Selfie en la tienda</h3>
+
+      <!-- Tarjeta de Pre-Permiso de la cámara frontal (el mismo componente del GPS y del exhibidor) -->
+      <div id="vis-selfie-prepermiso" hidden></div>
+
+      <!-- Cámara frontal en vivo: playsinline evita que iOS abra el video a pantalla completa -->
+      <div id="vis-selfie-camara" class="camara" hidden>
+        <video id="vis-selfie-video" class="camara-video" autoplay playsinline muted></video>
+        <div class="acciones">
+          <button id="vis-btn-selfie-capturar" type="button" class="boton boton-primario">
+            <span data-icono="camara"></span> Tomar selfie
+          </button>
+          <button id="vis-btn-selfie-cerrar" type="button" class="boton boton-secundario">
+            <span data-icono="cerrar"></span> Cerrar cámara
+          </button>
+        </div>
+      </div>
+
+      <figure id="vis-selfie-figura" class="foto-vista" hidden>
+        <img id="vis-selfie-imagen" alt="Selfie del preventista frente a la tienda">
+      </figure>
+
+      <div class="acciones">
+        <button id="vis-btn-selfie" type="button" class="boton boton-primario">
+          <span data-icono="camara"></span> Tomar selfie
+        </button>
+        <!-- Respaldo si no hay cámara en vivo: la app de cámara del sistema (frontal); pasa por el mismo canvas (RN-06) -->
+        <button id="vis-btn-selfie-archivo" type="button" class="boton boton-secundario">
+          <span data-icono="imagen"></span> Elegir de mis fotos
+        </button>
+        <input id="vis-input-selfie" class="solo-lectores" type="file" accept="image/*" capture="user" tabindex="-1">
+        <button id="vis-btn-selfie-quitar" type="button" class="boton boton-secundario">
+          <span data-icono="eliminar"></span> Quitar selfie
+        </button>
+      </div>
+      <p id="vis-selfie-estado" class="vista-subtitulo" role="status" aria-live="polite">Sin selfie.</p>
     </div>
 
     <div class="acciones">

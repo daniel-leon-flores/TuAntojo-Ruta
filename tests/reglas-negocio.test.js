@@ -357,36 +357,56 @@ prueba('RN-05: estado inválido → error', function () {
 });
 
 // ---------------------------------------------------------------------------
-// RN-01 · Plan B (código válido, inactivo, de otra tienda, justificación)
+// RN-01 · Plan B (selfie obligatoria, tienda inactiva, justificación)
 // ---------------------------------------------------------------------------
-prueba('RN-01: Plan B con código válido y justificación → ok', function () {
+// Imagen mínima en formato data URL: basta con que empiece como una imagen (camera-helper la genera real).
+const SELFIE_PRUEBA = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+
+prueba('RN-01: Plan B con selfie y justificación → ok', function () {
   const registro = {
     coordenadas: null,
     validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
-    planB: { justificacion: 'sin_senal_gps', codigoTiendaCapturado: TIENDA_DEMO.idTienda }
+    planB: { justificacion: 'sin_senal_gps', selfieBase64: SELFIE_PRUEBA }
   };
   const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
   assert.strictEqual(r.valida, true);
 });
 
-prueba('RN-01: Plan B sin código → error', function () {
+prueba('RN-01: Plan B sin selfie → error', function () {
   const registro = {
     coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
-    planB: { justificacion: 'permiso_denegado', codigoTiendaCapturado: '' }
+    planB: { justificacion: 'permiso_denegado', selfieBase64: null }
   };
   const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
   assert.strictEqual(r.valida, false);
-  assert.ok(tieneError(r, 'RN-01', 'codigoTiendaCapturado'));
+  assert.ok(tieneError(r, 'RN-01', 'selfieBase64'));
 });
 
-prueba('RN-01: Plan B con código de OTRA tienda → error', function () {
+prueba('RN-01: Plan B con un texto que no es imagen → error', function () {
   const registro = {
     coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
-    planB: { justificacion: 'permiso_denegado', codigoTiendaCapturado: TIENDA_OTRA.idTienda }
+    planB: { justificacion: 'permiso_denegado', selfieBase64: 'T001' }
   };
   const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
   assert.strictEqual(r.valida, false);
-  assert.ok(tieneError(r, 'RN-01', 'no coincide'));
+  assert.ok(tieneError(r, 'RN-01', 'selfieBase64'));
+});
+
+prueba('RN-01: el código de la tienda ya no sustituye a la selfie', function () {
+  const registro = {
+    coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
+    planB: { justificacion: 'permiso_denegado', codigoTiendaCapturado: TIENDA_DEMO.idTienda }
+  };
+  const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
+  assert.strictEqual(r.valida, false);
+  assert.ok(tieneError(r, 'RN-01', 'selfieBase64'));
+});
+
+prueba('RN-01: sin GPS y sin Plan B → error', function () {
+  const registro = { coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL, planB: null };
+  const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
+  assert.strictEqual(r.valida, false);
+  assert.ok(tieneError(r, 'RN-01', 'planB'));
 });
 
 prueba('RN-01: tienda inactiva → error', function () {
@@ -399,7 +419,7 @@ prueba('RN-01: tienda inactiva → error', function () {
 prueba('RN-01: Plan B con justificación inválida → error', function () {
   const registro = {
     coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
-    planB: { justificacion: 'se_me_hizo_tarde', codigoTiendaCapturado: TIENDA_DEMO.idTienda }
+    planB: { justificacion: 'se_me_hizo_tarde', selfieBase64: SELFIE_PRUEBA }
   };
   const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
   assert.strictEqual(r.valida, false);

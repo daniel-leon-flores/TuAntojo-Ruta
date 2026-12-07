@@ -5,7 +5,7 @@
  *            global) para que la UI del preventista, el backend y los tests obtengan EXACTAMENTE la
  *            misma respuesta. Patrón UMD: en el navegador se expone como `self.Reglas` y en Node
  *            como `module.exports`. Por eso NO toca window ni document.
- * Requisitos que cubre: RN-01 (evidencia de presencia, Plan B con código de tienda),
+ * Requisitos que cubre: RN-01 (evidencia de presencia, Plan B con selfie en la fachada),
  *                       RN-02 (geocerca 150 m, precisión 50 m, Haversine),
  *                       RN-03 (precio por volumen: mayoreo cuando cantidad >= minimoMayoreo),
  *                       RN-04 (límite de crédito ACUMULADO: cada pedido a crédito baja el disponible),
@@ -65,6 +65,9 @@
     'precision_insuficiente',
     'dispositivo_sin_gps'
   ];
+
+  // Toda foto llega como data URL (camera-helper la exporta como JPEG).
+  const PREFIJO_IMAGEN = 'data:image/';
 
   // Estados de la geocerca.
   const VALIDACION_GEOCERCA = {
@@ -379,7 +382,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // RN-01 · Evidencia de presencia (GPS o Plan B con código de tienda)
+  // RN-01 · Evidencia de presencia (GPS o Plan B con selfie en la fachada)
   // ---------------------------------------------------------------------------
 
   /**
@@ -430,17 +433,19 @@
   }
 
   /**
-   * Camino B de RN-01: sin GPS confiable el Plan B es obligatorio (justificación + código de tienda).
+   * Camino B de RN-01: sin GPS confiable el Plan B es obligatorio (justificación + selfie).
+   * DEFENSA RN-01: la selfie (cara del preventista + parte de la fachada) sustituye al código de tienda,
+   * que era un dato público y se podía escribir sin estar ahí. La foto sí es evidencia de presencia.
+   * Aquí solo se comprueba que exista una imagen; que se vea la fachada lo revisa la supervisión.
    * @param {Object} registro registroVisita con planB y validacionGeocerca
-   * @param {Object} tienda tienda seleccionada; el código capturado debe coincidir con su idTienda
    * @returns {Array<{regla, campo, mensaje}>} errores encontrados
    */
-  function validarPlanB(registro, tienda) {
+  function validarPlanB(registro) {
     const errores = [];
     const planB = registro.planB;
     if (!planB) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'planB',
-        mensaje: 'No hay una ubicación confiable: elige el motivo y escribe el código de la tienda.' });
+        mensaje: 'No hay una ubicación confiable: elige el motivo y tómate una selfie frente a la tienda.' });
       return errores;
     }
     if (JUSTIFICACIONES_PLAN_B.indexOf(texto(planB.justificacion)) === -1) {
@@ -448,20 +453,15 @@
         mensaje: 'Elige por qué no se pudo usar la ubicación.' });
     }
 
-    // DEFENSA RN-01: el código debe coincidir con la tienda elegida (que además existe y está activa).
-    const codigo = texto(planB.codigoTiendaCapturado);
-    if (!codigo) {
-      errores.push({ regla: RN.EVIDENCIA, campo: 'planB.codigoTiendaCapturado',
-        mensaje: 'Escribe el código de la tienda.' });
-    } else if (codigo !== tienda.idTienda) {
-      errores.push({ regla: RN.EVIDENCIA, campo: 'planB.codigoTiendaCapturado',
-        mensaje: 'El código escrito (' + codigo + ') no coincide con la tienda elegida (' +
-          tienda.idTienda + ').' });
+    const selfie = texto(planB.selfieBase64);
+    if (selfie.indexOf(PREFIJO_IMAGEN) !== 0) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'planB.selfieBase64',
+        mensaje: 'Tómate una selfie donde se vea tu cara y parte de la fachada de la tienda.' });
     }
 
     if (registro.validacionGeocerca !== VALIDACION_GEOCERCA.MANUAL) {
       errores.push({ regla: RN.GEOCERCA, campo: 'validacionGeocerca',
-        mensaje: 'Sin ubicación confiable, la visita debe quedar confirmada con el código de la tienda.' });
+        mensaje: 'Sin ubicación confiable, la visita debe quedar confirmada con la selfie.' });
     }
     return errores;
   }
@@ -489,7 +489,7 @@
     if (tieneGpsConfiable(registro.coordenadas)) {
       errores = errores.concat(validarPresenciaConGps(registro, tienda));
     } else {
-      errores = errores.concat(validarPlanB(registro, tienda));
+      errores = errores.concat(validarPlanB(registro));
     }
     return { valida: errores.length === 0, errores: errores };
   }
@@ -512,7 +512,7 @@
     // DEFENSA RN-05: solo `vacio` e `invadido` exigen foto; `optimo` y `parcial` no.
     if (ESTADOS_QUE_EXIGEN_FOTO.indexOf(estado) !== -1) {
       const foto = texto(anaquel.evidenciaFotoBase64);
-      if (!foto || foto.indexOf('data:image/') !== 0) {
+      if (!foto || foto.indexOf(PREFIJO_IMAGEN) !== 0) {
         errores.push({ regla: RN.ANAQUEL, campo: 'evidenciaFotoBase64',
           mensaje: 'Si el exhibidor está ' + DESCRIPCION_ESTADO_CON_FOTO[estado] + ', hay que tomar una foto.' });
       }
