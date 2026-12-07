@@ -138,6 +138,26 @@ function listarVisitas(fecha) {
   });
 }
 
+/**
+ * Suma los totales de los pedidos a crédito ya guardados para una tienda.
+ * DEFENSA RN-04: el `limiteCredito` del catálogo es el TOPE acumulado; cada pedido a crédito baja
+ * lo que la tienda puede volver a pedir a crédito. Esta suma se descuenta antes de validar en el POST.
+ * `idVisitaExcluir` evita contar la propia visita si llega un reenvío con el mismo idVisita.
+ * @param {string} idTienda
+ * @param {string} [idVisitaExcluir]
+ * @returns {Promise<number>} total adeudado en pesos (0 si no hay pedidos a crédito)
+ */
+function sumarCreditoUsado(idTienda, idVisitaExcluir) {
+  const sql = `
+    SELECT COALESCE(SUM((documento -> 'pedido' ->> 'totalPedido')::numeric), 0) AS total
+    FROM visitas
+    WHERE id_tienda = $1
+      AND documento -> 'pedido' ->> 'metodoPago' = 'credito'
+      AND id_visita <> COALESCE($2, '')`;
+  return baseDatos.consultar(sql, [idTienda, idVisitaExcluir || null])
+    .then(function (resultado) { return Number(resultado.filas[0].total) || 0; });
+}
+
 /** Partidas (items) de todos los pedidos del día, para sumar por SKU en el consolidado. */
 function obtenerItemsDelDia(fecha) {
   const sql = `
@@ -163,5 +183,6 @@ module.exports = {
   guardarVisita: guardarVisita,
   obtenerVisita: obtenerVisita,
   listarVisitas: listarVisitas,
-  obtenerItemsDelDia: obtenerItemsDelDia
+  obtenerItemsDelDia: obtenerItemsDelDia,
+  sumarCreditoUsado: sumarCreditoUsado
 };
