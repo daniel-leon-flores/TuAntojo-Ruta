@@ -104,21 +104,19 @@
   }
 
   /**
-   * Pide al servidor las visitas de todos los dispositivos y las muestra junto con las del teléfono.
-   * Sin internet (o si el servidor no responde) la lista sigue mostrando solo lo local.
+   * Pide las visitas de todos los dispositivos y las muestra junto con las del teléfono.
+   * DEFENSA (offline-first): SIEMPRE se pregunta, incluso sin internet, porque el Service Worker responde con
+   * la última copia guardada (Network First). Solo si tampoco hay copia, la lista queda con lo del teléfono.
    */
   function traerVisitasDelServidor() {
-    if (raiz.navigator.onLine === false) {
-      resumenesServidor = [];
-      pintarFuente('Sin conexión: solo se ven las visitas de este teléfono.');
-      return Promise.resolve();
-    }
     return raiz.HistorialServidor.pedirVisitas()
       .then(function (servidor) {
         if (!contenedor) { return; }
         if (!servidor.visitas) {
           resumenesServidor = [];
-          pintarFuente('No se pudo consultar la oficina: solo se ven las visitas de este teléfono.');
+          pintarFuente(raiz.navigator.onLine === false
+            ? 'Sin conexión: solo se ven las visitas de este teléfono.'
+            : 'No se pudo consultar la oficina: solo se ven las visitas de este teléfono.');
         } else {
           resumenesServidor = servidor.visitas.map(raiz.HistorialServidor.resumirVisita);
           pintarFuente('Se muestran las visitas de todos los dispositivos · Datos de: ' + servidor.descripcion + '.');

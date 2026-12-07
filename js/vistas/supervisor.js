@@ -18,8 +18,8 @@
 
   const HistorialServidor = raiz.HistorialServidor;
 
-  const TEXTO_SIN_OFICINA = 'No se pudo consultar la oficina: solo se ven las visitas de este teléfono. ' +
-    'Pulsa Actualizar para intentar de nuevo.';
+  const TEXTO_SIN_OFICINA = 'No hay datos de la oficina (sin conexión o sin respuesta): solo se ven las visitas de este ' +
+    'teléfono. Pulsa Actualizar para intentar de nuevo.';
 
   let contenedor = null;
   let cancelarSuscripcion = null;
@@ -58,14 +58,12 @@
    * DEFENSA: como no hay sesiones, el supervisor ve TODAS las visitas que tiene el servidor (las de cualquier
    * dispositivo) más las que este teléfono aún no ha podido enviar.
    * @param {string} fecha AAAA-MM-DD
-   * @param {boolean} usarServidor true si hay internet (sin internet solo se usan los datos del teléfono)
+   * DEFENSA (offline-first): siempre se pregunta por las visitas de la oficina; sin internet el Service Worker
+   * responde con la última copia guardada y, si no hay copia, solo se usan los datos del teléfono.
    * @returns {Promise<{ resumenes: Array, visitas: Array, fuentes: string[], avisoServidor: string }>}
    */
-  function leerDatosDelPanel(fecha, usarServidor) {
-    let promesaServidor = Promise.resolve({ visitas: null, descripcion: null });
-    if (usarServidor) { promesaServidor = HistorialServidor.pedirVisitas(fecha); }
-
-    return Promise.all([leerBitacoraDelDia(fecha), leerVisitasOutboxDelDia(fecha), promesaServidor])
+  function leerDatosDelPanel(fecha) {
+    return Promise.all([leerBitacoraDelDia(fecha), leerVisitasOutboxDelDia(fecha), HistorialServidor.pedirVisitas(fecha)])
       .then(function (datos) {
         const servidor = datos[2];
         const visitasServidor = servidor.visitas || [];
@@ -75,7 +73,7 @@
           resumenes: HistorialServidor.unirPorIdVisita(visitasServidor.map(HistorialServidor.resumirVisita), datos[0]),
           visitas: HistorialServidor.unirPorIdVisita(visitasServidor, datos[1]),
           fuentes: fuentes,
-          avisoServidor: (usarServidor && !servidor.visitas) ? TEXTO_SIN_OFICINA : ''
+          avisoServidor: servidor.visitas ? '' : TEXTO_SIN_OFICINA
         };
       });
   }
@@ -274,7 +272,7 @@
 
   function cargarPanel() {
     const fecha = $('#sup-fecha').value || Util.diaMX(new Date().toISOString());
-    leerDatosDelPanel(fecha, raiz.navigator.onLine !== false)
+    leerDatosDelPanel(fecha)
       .then(pintarPanel)
       .catch(function (error) {
         console.error('[SUPERVISOR] No se pudo armar el panel:', error);
