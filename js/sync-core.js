@@ -50,6 +50,30 @@
   }
 
   /**
+   * Borra de la Cache API la copia del catálogo de productos.
+   * DEFENSA: al recibir un pedido el servidor descuenta `stockDisponible`, pero el Service Worker guarda
+   * GET /api/productos por 12 h (Cache First con TTL). Sin este borrado la app seguiría mostrando el stock
+   * de antes aunque ya se hubiera descontado; con él, la siguiente descarga del catálogo va a la red.
+   * Nunca rechaza: si no hay Cache API (pruebas en Node) o falla, solo se avisa en consola.
+   * @returns {Promise<void>}
+   */
+  function invalidarCatalogoProductos() {
+    if (!raiz.caches || !raiz.CONFIG || !raiz.CONFIG.CACHES) { return Promise.resolve(); }
+    return raiz.caches.open(raiz.CONFIG.CACHES.CATALOGOS)
+      .then(function (cache) { return cache.delete(raiz.Util.urlApi('productos')); })
+      .then(function () { return undefined; })
+      .catch(function (error) {
+        console.warn('[SYNC] No se pudo invalidar el catálogo de productos:', error.message);
+      });
+  }
+
+  /** Si el servidor aceptó una visita con pedido, el inventario cambió: se invalida la copia del catálogo. */
+  function alAceptarVisita(visita, resultado) {
+    if (resultado.estado !== ESTADOS.SINCRONIZADO || !visita.pedido) { return resultado; }
+    return invalidarCatalogoProductos().then(function () { return resultado; });
+  }
+
+  /**
    * Envía UNA visita al backend. Nunca lanza: siempre devuelve un resultado tipado para que
    * `procesarOutbox` pueda decidir qué estatus guardar.
    * @param {Object} visita documento completo del outbox
@@ -63,6 +87,7 @@
     };
     return raiz.Util.fetchConTimeout(raiz.Util.urlApi('visitas'), opciones)
       .then(interpretarRespuesta)
+      .then(function (resultado) { return alAceptarVisita(visita, resultado); })
       .catch(function (error) {
         // Caída de red o timeout: NO es error de rechazo, la visita sigue en la cola.
         console.warn('[SYNC] Visita ' + visita.idVisita + ' no enviada:', error.message);

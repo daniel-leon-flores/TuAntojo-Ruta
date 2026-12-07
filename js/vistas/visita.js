@@ -61,6 +61,7 @@
   // pedido a crédito que, sumado a lo adeudado, pase del límite del catálogo.
   let creditoUsadoPorTienda = {};
   let cancelarSuscripcionSync = null;
+  let cancelarSuscripcionCatalogo = null;
   const estado = crearEstadoVacio();
 
   function $(selector) { return contenedor ? contenedor.querySelector(selector) : null; }
@@ -1274,6 +1275,11 @@
         .then(revalidarYPintarResumen);
       // Cuando el SW avisa que terminó de sincronizar, el crédito usado puede cambiar: lo recalculamos.
       cancelarSuscripcionSync = raiz.App.suscribir('SYNC_RESULTADO', recargarCreditoUsadoPorTienda);
+      // DEFENSA: el servidor descuenta el stock al recibir el pedido; cuando el catálogo nuevo llega a
+      // IndexedDB se vuelve a leer para que la lista muestre las piezas que de verdad quedan.
+      cancelarSuscripcionCatalogo = raiz.App.suscribir('CATALOGO_ACTUALIZADO', function () {
+        cargarCatalogos().then(revalidarYPintarResumen);
+      });
     },
     desmontar: function () {
       // DEFENSA: al salir de la vista la cámara se apaga y se cancela cualquier lectura de GPS.
@@ -1282,6 +1288,8 @@
       raiz.Geo.detener();
       if (cancelarSuscripcionSync) { cancelarSuscripcionSync(); }
       cancelarSuscripcionSync = null;
+      if (cancelarSuscripcionCatalogo) { cancelarSuscripcionCatalogo(); }
+      cancelarSuscripcionCatalogo = null;
       contenedor = null;
       tiendas = [];
       productos = [];
