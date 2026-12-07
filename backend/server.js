@@ -54,27 +54,51 @@ try {
   Reglas = null;
 }
 
+// Diccionario sku → producto, armado una sola vez al cargar `seed.json`.
+let productosPorSku = {};
+
 /**
  * Revalida una visita del lado servidor (nunca se confía en lo que manda el cliente).
- * Regresa { valida, errores: [{ regla, campo, mensaje }], visita }.
- *
- * TODO Fase 3 (Integrante 4): reemplazar este stub por la revalidación real:
- *   1. Buscar la tienda (estado.establecimientos) y armar productosPorSku (estado.productos).
- *   2. Recalcular cada partida con Reglas.calcularPartida() IGNORANDO precioAplicado/subtotal
- *      enviados, y recalcular totalPedido con Reglas.calcularPedido().
- *   3. Llamar Reglas.validarVisita(visita, tienda, productosPorSku) y regresar sus errores (→ 422).
- * Mientras tanto ACEPTA TODO (solo verifica que la tienda exista).
+ * DEFENSA: recalcula precios desde el catálogo del servidor, ignora precioAplicado / subtotal /
+ * totalPedido enviados y ejecuta validarVisita. Si las reglas rechazan → 422 con la lista.
+ * @param {Object} visita documento recibido en el POST
+ * @returns {{valida: boolean, errores: Array<{regla, campo, mensaje}>, visita: Object}}
  */
 function revalidarVisita(visita) {
   const errores = [];
   const tienda = estado.establecimientos.filter(function (t) { return t.idTienda === visita.idTienda; })[0];
   if (!tienda) {
-    errores.push({ regla: 'RN-01', campo: 'idTienda', mensaje: 'La tienda ' + visita.idTienda + ' no existe en el catálogo' });
+    errores.push({ regla: 'RN-01', campo: 'idTienda',
+      mensaje: 'La tienda ' + visita.idTienda + ' no existe en el catálogo del servidor.' });
+    return { valida: false, errores: errores, visita: visita };
   }
-  if (Reglas && typeof Reglas.validarVisita === 'function') {
-    // TODO Fase 3: aquí va la revalidación real descrita arriba.
+
+  if (!Reglas || typeof Reglas.validarVisita !== 'function') {
+    // Caída grave: el servidor no debería arrancar sin reglas. Se reporta como 500 lógico.
+    errores.push({ regla: 'RN-01', campo: 'servidor',
+      mensaje: 'Reglas de negocio no disponibles en el servidor.' });
+    return { valida: false, errores: errores, visita: visita };
   }
-  return { valida: errores.length === 0, errores: errores, visita: visita };
+
+  const resultado = Reglas.validarVisita(visita, tienda, productosPorSku);
+  // Reescribimos `pedido` con los valores RECALCULADOS para que lo que se guarda coincida con lo
+  // que dicen las reglas (no con lo que envió el cliente).
+  if (visita.pedido && resultado.pedidoRecalculado) {
+    const items = resultado.pedidoRecalculado.items.map(function (partida) {
+      return {
+        sku: partida.sku,
+        cantidad: partida.cantidad,
+        tipoPrecio: partida.tipoPrecio,
+        precioAplicado: partida.precioAplicado,
+        subtotal: partida.subtotal
+      };
+    });
+    visita.pedido = Object.assign({}, visita.pedido, {
+      items: items,
+      totalPedido: resultado.pedidoRecalculado.totalPedido
+    });
+  }
+  return { valida: resultado.valida, errores: resultado.errores, visita: visita };
 }
 
 // ---------------------------------------------------------------------------
@@ -103,6 +127,10 @@ function cargarDatos() {
   }
   estado.visitasPorId = {};
   estado.visitas.forEach(function (v) { estado.visitasPorId[v.idVisita] = v; });
+
+  // Índice sku → producto para revalidar precios sin recorrer el arreglo en cada POST.
+  productosPorSku = {};
+  estado.productos.forEach(function (p) { productosPorSku[p.sku] = p; });
 }
 
 /** Escritura atómica: primero a un archivo temporal y luego rename (nunca queda un JSON a medias). */

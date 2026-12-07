@@ -1,0 +1,515 @@
+/**
+ * Módulo: Reglas de negocio puras (self.Reglas)
+ * Responsable: Integrante 4 – philarvz – Reglas de negocio y panel
+ * Propósito: Concentrar la lógica de RN-01 a RN-07 en funciones puras (sin DOM, sin red, sin estado
+ *            global) para que la UI del preventista, el backend y los tests obtengan EXACTAMENTE la
+ *            misma respuesta. Patrón UMD: en el navegador se expone como `self.Reglas` y en Node
+ *            como `module.exports`. Por eso NO toca window ni document.
+ * Requisitos que cubre: RN-01 (evidencia de presencia, Plan B con código de tienda),
+ *                       RN-02 (geocerca 150 m, precisión 50 m, Haversine),
+ *                       RN-03 (precio por volumen: mayoreo cuando cantidad >= minimoMayoreo),
+ *                       RN-04 (límite de crédito), RN-05 (foto obligatoria si vacio/invadido),
+ *                       validaciones adicionales (mínimos, stock, tienda inactiva, cantidades enteras),
+ *                       validarVisita central que agrega todos los errores con su código RN.
+ *
+ * Decisiones de diseño:
+ *  - Los centavos se manejan como enteros internamente (Math.round) para que 4.5 * 24 no genere
+ *    109.99999... y después dé un total distinto entre frontend y backend.
+ *  - Ninguna función lanza: todas regresan un objeto { valida, errores } o un valor plano.
+ *  - validarVisita recibe `tienda` y `productosPorSku` ya resueltos: así este módulo no depende
+ *    de IndexedDB, de red, ni de un orden de carga del equipo.
+ */
+(function (raiz) {
+  'use strict';
+
+  // ---------------------------------------------------------------------------
+  // Fuente de umbrales: self.CONFIG en navegador. En Node (tests, backend) el que importa el
+  // módulo puede cargar antes config.js como global; si no, se usan los valores de respaldo
+  // (iguales a AGENTS.md § 4). Mantenerlo así evita acoplar este archivo a una ruta concreta.
+  // ---------------------------------------------------------------------------
+  function obtenerConfig() {
+    if (raiz.CONFIG) { return raiz.CONFIG; }
+    // DEFENSA: valores de respaldo para que las reglas nunca queden sin umbral.
+    return {
+      RADIO_GEOCERCA_M: 150,
+      PRECISION_MAX_M: 50,
+      MONTO_MINIMO_PEDIDO: 100,
+      MIN_CARACTERES_MOTIVO: 10
+    };
+  }
+
+  // Códigos de error estandarizados: la UI y el backend los muestran tal cual.
+  const RN = {
+    EVIDENCIA: 'RN-01',
+    GEOCERCA: 'RN-02',
+    PRECIO: 'RN-03',
+    CREDITO: 'RN-04',
+    ANAQUEL: 'RN-05',
+    IMAGEN: 'RN-06',
+    INMUTABILIDAD: 'RN-07'
+  };
+
+  // Métodos de pago y estados del exhibidor del enunciado (nunca cadenas sueltas).
+  const METODOS_PAGO = { CONTADO: 'contado', CREDITO: 'credito' };
+  const ESTADOS_EXHIBIDOR = ['optimo', 'parcial', 'vacio', 'invadido'];
+  const ESTADOS_QUE_EXIGEN_FOTO = ['vacio', 'invadido'];
+  const TIPOS_PRECIO = { UNITARIO: 'unitario', MAYOREO: 'mayoreo' };
+
+  // Justificaciones válidas del Plan B (RN-01).
+  const JUSTIFICACIONES_PLAN_B = [
+    'permiso_denegado',
+    'sin_senal_gps',
+    'tiempo_agotado',
+    'precision_insuficiente',
+    'dispositivo_sin_gps'
+  ];
+
+  // Estados de la geocerca.
+  const VALIDACION_GEOCERCA = {
+    EN_SITIO: 'en_sitio',
+    FUERA_RANGO: 'fuera_rango',
+    MANUAL: 'manual'
+  };
+
+  // ---------------------------------------------------------------------------
+  // Utilidades numéricas
+  // ---------------------------------------------------------------------------
+
+  /** Convierte a número finito; si no lo es regresa `fallback` (por defecto 0). */
+  function numero(valor, fallback) {
+    const n = Number(valor);
+    return Number.isFinite(n) ? n : (fallback === undefined ? 0 : fallback);
+  }
+
+  /** Redondea pesos a centavos (ej. 108.005 → 108.01); evita arrastrar binarios del flotante. */
+  function pesos(centavos) {
+    return Math.round(centavos) / 100;
+  }
+
+  /** Convierte pesos a centavos enteros para sumar sin pérdida de precisión. */
+  function aCentavos(mxn) {
+    return Math.round(numero(mxn) * 100);
+  }
+
+  function esEnteroPositivo(valor) {
+    return Number.isInteger(valor) && valor > 0;
+  }
+
+  function texto(valor) {
+    return typeof valor === 'string' ? valor.trim() : '';
+  }
+
+  // ---------------------------------------------------------------------------
+  // RN-02 · Distancia Haversine (metros)
+  // ---------------------------------------------------------------------------
+
+  const RADIO_TIERRA_M = 6371000;
+
+  function enRadianes(grados) {
+    return (grados * Math.PI) / 180;
+  }
+
+  /**
+   * Distancia en línea recta entre dos puntos (lat, lng) en metros.
+   * DEFENSA: Haversine tratando la Tierra como esfera; suficiente para distancias de pocos km como
+   * una geocerca de 150 m. Si llega un valor inválido devuelve Infinity para que la regla falle.
+   */
+  function distanciaMetros(a, b) {
+    if (!a || !b ||
+        !Number.isFinite(numero(a.lat, NaN)) || !Number.isFinite(numero(a.lng, NaN)) ||
+        !Number.isFinite(numero(b.lat, NaN)) || !Number.isFinite(numero(b.lng, NaN))) {
+      return Infinity;
+    }
+    const lat1 = enRadianes(a.lat);
+    const lat2 = enRadianes(b.lat);
+    const dLat = enRadianes(b.lat - a.lat);
+    const dLng = enRadianes(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    const c = 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    return RADIO_TIERRA_M * c;
+  }
+
+  // ---------------------------------------------------------------------------
+  // RN-03 · Precio por volumen (mayoreo si cantidad >= minimoMayoreo)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Calcula la partida de UN producto del pedido.
+   * @param {Object} producto del catálogo del servidor (sku, precioUnitario, precioMayoreo, minimoMayoreo)
+   * @param {number} cantidad piezas pedidas
+   * @returns {Object} { sku, cantidad, tipoPrecio, precioAplicado, subtotal, errores }
+   */
+  function calcularPartida(producto, cantidad) {
+    const resultado = {
+      sku: producto ? producto.sku : null,
+      cantidad: numero(cantidad),
+      tipoPrecio: TIPOS_PRECIO.UNITARIO,
+      precioAplicado: 0,
+      subtotal: 0,
+      errores: []
+    };
+
+    if (!producto || !producto.sku) {
+      resultado.errores.push({ regla: RN.PRECIO, campo: 'sku',
+        mensaje: 'Producto desconocido o no está en el catálogo.' });
+      return resultado;
+    }
+    if (!esEnteroPositivo(resultado.cantidad)) {
+      resultado.errores.push({ regla: RN.PRECIO, campo: 'cantidad',
+        mensaje: 'La cantidad de ' + producto.sku + ' debe ser un entero mayor que cero.' });
+      return resultado;
+    }
+
+    const unitario = numero(producto.precioUnitario);
+    const mayoreo = numero(producto.precioMayoreo);
+    const minimo = numero(producto.minimoMayoreo);
+
+    // DEFENSA RN-03: si la cantidad iguala o supera el mínimo de mayoreo, el precio es mayoreo.
+    const aplicaMayoreo = minimo > 0 && resultado.cantidad >= minimo && mayoreo > 0;
+    resultado.tipoPrecio = aplicaMayoreo ? TIPOS_PRECIO.MAYOREO : TIPOS_PRECIO.UNITARIO;
+    resultado.precioAplicado = aplicaMayoreo ? mayoreo : unitario;
+
+    // Suma en centavos enteros y regresa pesos con 2 decimales.
+    resultado.subtotal = pesos(aCentavos(resultado.precioAplicado) * resultado.cantidad);
+    return resultado;
+  }
+
+  /**
+   * Recalcula TODAS las partidas de un pedido ignorando precioAplicado/subtotal que haya enviado el
+   * cliente (así el backend no confía en la UI) y arma el total con sumas en centavos.
+   * @param {Object} pedido con items: [{ sku, cantidad }]
+   * @param {Object} productosPorSku diccionario sku → producto del catálogo
+   * @returns {Object} { items, totalPedido, errores }
+   */
+  function calcularPedido(pedido, productosPorSku) {
+    const resultado = { items: [], totalPedido: 0, errores: [] };
+    if (!pedido || !Array.isArray(pedido.items)) { return resultado; }
+
+    let centavos = 0;
+    pedido.items.forEach(function (item) {
+      const producto = (productosPorSku || {})[item && item.sku];
+      const partida = calcularPartida(producto, item ? item.cantidad : 0);
+      if (partida.errores.length > 0) {
+        resultado.errores = resultado.errores.concat(partida.errores);
+      } else {
+        centavos += aCentavos(partida.subtotal);
+      }
+      resultado.items.push(partida);
+    });
+    resultado.totalPedido = pesos(centavos);
+    return resultado;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Validaciones del pedido (mínimos, stock, al menos una partida, método de pago)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Revisa mínimos de compra, stock y cantidades del pedido ya recalculado.
+   * @param {Object} pedidoCalculado salida de calcularPedido
+   * @param {Object} productosPorSku diccionario del catálogo
+   * @param {Object} [opciones] { exigirPedido: boolean } – true si en este flujo el pedido es obligatorio
+   */
+  function validarMinimos(pedidoCalculado, productosPorSku, opciones) {
+    const errores = [];
+    const CONFIG = obtenerConfig();
+    const exigirPedido = !!(opciones && opciones.exigirPedido);
+    const items = (pedidoCalculado && pedidoCalculado.items) || [];
+
+    if (items.length === 0) {
+      if (exigirPedido) {
+        errores.push({ regla: RN.PRECIO, campo: 'items',
+          mensaje: 'Agrega al menos una partida al pedido.' });
+      }
+      return { valida: errores.length === 0, errores: errores };
+    }
+
+    items.forEach(function (partida) {
+      const producto = (productosPorSku || {})[partida.sku];
+      if (!producto) { return; } // ya se reportó en calcularPartida
+      const stock = numero(producto.stockDisponible);
+      if (partida.cantidad > stock) {
+        errores.push({ regla: RN.PRECIO, campo: 'items[' + partida.sku + '].cantidad',
+          mensaje: 'La cantidad de ' + producto.sku + ' (' + partida.cantidad +
+            ') supera el stock disponible (' + stock + ').' });
+      }
+    });
+
+    const total = numero(pedidoCalculado.totalPedido);
+    const minimo = numero(CONFIG.MONTO_MINIMO_PEDIDO);
+    // DEFENSA: comparación en centavos para evitar 99.999999 < 100 por redondeo binario.
+    if (aCentavos(total) < aCentavos(minimo)) {
+      errores.push({ regla: RN.PRECIO, campo: 'totalPedido',
+        mensaje: 'El total del pedido ($' + total.toFixed(2) + ') es menor al mínimo de compra ($' +
+          minimo.toFixed(2) + ').' });
+    }
+
+    return { valida: errores.length === 0, errores: errores };
+  }
+
+  // ---------------------------------------------------------------------------
+  // RN-04 · Límite de crédito
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Compara el total del pedido contra limiteCredito cuando el método de pago es `credito`.
+   * DEFENSA: la comparación se hace en centavos enteros (`<=`). En $300 justo con límite $300 SÍ pasa;
+   * en $300.01 con límite $300 NO pasa.
+   */
+  function validarCredito(pedido, tienda) {
+    const errores = [];
+    if (!pedido || !tienda) { return { valida: true, errores: errores }; }
+    if (pedido.metodoPago !== METODOS_PAGO.CREDITO) {
+      return { valida: true, errores: errores };
+    }
+    const total = aCentavos(pedido.totalPedido);
+    const limite = aCentavos(tienda.limiteCredito);
+    if (total > limite) {
+      errores.push({ regla: RN.CREDITO, campo: 'metodoPago',
+        mensaje: 'El total ($' + pesos(total).toFixed(2) + ') excede el límite de crédito de "' +
+          (tienda.nombreTienda || tienda.idTienda) + '" ($' + pesos(limite).toFixed(2) + '). ' +
+          'Cambia a contado o reduce partidas.' });
+    }
+    return { valida: errores.length === 0, errores: errores };
+  }
+
+  // ---------------------------------------------------------------------------
+  // RN-02 · Geocerca y precisión de GPS
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Evalúa el resultado del GPS contra la tienda. Regresa el objeto que debe guardarse en
+   * `registroVisita`: coordenadas, distanciaMetros y validacionGeocerca.
+   * @param {Object} coordenadas { lat, lng, precisionMetros } o null si no se obtuvo
+   * @param {Object} tienda { latitudRef, longitudRef }
+   * @returns {Object} { distanciaMetros, validacionGeocerca, exigeMotivo }
+   */
+  function evaluarGeocerca(coordenadas, tienda) {
+    const CONFIG = obtenerConfig();
+    const resultado = {
+      distanciaMetros: null,
+      validacionGeocerca: VALIDACION_GEOCERCA.MANUAL,
+      exigeMotivo: false
+    };
+    if (!coordenadas || !tienda) { return resultado; }
+
+    const precision = numero(coordenadas.precisionMetros, Infinity);
+    // DEFENSA RN-02: precisión > 50 m → no se puede garantizar la ubicación; queda `manual` (Plan B).
+    if (precision > numero(CONFIG.PRECISION_MAX_M)) {
+      resultado.validacionGeocerca = VALIDACION_GEOCERCA.MANUAL;
+      return resultado;
+    }
+
+    const distancia = distanciaMetros(coordenadas, { lat: tienda.latitudRef, lng: tienda.longitudRef });
+    resultado.distanciaMetros = Number.isFinite(distancia) ? Math.round(distancia) : null;
+
+    // DEFENSA RN-02: la frontera 150 m va con `>`, no con `>=`: a 150 m exactos sigue siendo "en sitio".
+    if (distancia > numero(CONFIG.RADIO_GEOCERCA_M)) {
+      resultado.validacionGeocerca = VALIDACION_GEOCERCA.FUERA_RANGO;
+      resultado.exigeMotivo = true;
+    } else {
+      resultado.validacionGeocerca = VALIDACION_GEOCERCA.EN_SITIO;
+    }
+    return resultado;
+  }
+
+  // ---------------------------------------------------------------------------
+  // RN-01 · Evidencia de presencia (GPS o Plan B con código de tienda)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Valida que la visita tenga evidencia de presencia válida (coordenadas aceptadas o Plan B
+   * con justificación + código de tienda que exista, esté activo y coincida con la tienda elegida).
+   */
+  function validarEvidenciaPresencia(registroVisita, tienda) {
+    const CONFIG = obtenerConfig();
+    const errores = [];
+    if (!tienda) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'idTienda',
+        mensaje: 'Debes seleccionar una tienda válida antes de cerrar la visita.' });
+      return { valida: false, errores: errores };
+    }
+    if (!tienda.activo) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'idTienda',
+        mensaje: 'La tienda "' + (tienda.nombreTienda || tienda.idTienda) +
+          '" está inactiva y no acepta visitas.' });
+    }
+
+    const registro = registroVisita || {};
+    const coordenadas = registro.coordenadas;
+    const validacion = registro.validacionGeocerca;
+
+    const tieneCoordenadas = Boolean(coordenadas &&
+      Number.isFinite(numero(coordenadas.lat, NaN)) &&
+      Number.isFinite(numero(coordenadas.lng, NaN)));
+    const precisionAceptable = tieneCoordenadas &&
+      numero(coordenadas.precisionMetros, Infinity) <= numero(CONFIG.PRECISION_MAX_M);
+
+    // Camino A: coordenadas con precisión aceptable → en_sitio o fuera_rango (con motivo).
+    if (tieneCoordenadas && precisionAceptable) {
+      if (validacion === VALIDACION_GEOCERCA.FUERA_RANGO) {
+        const motivo = texto(registro.motivoFueraRango);
+        const minimo = numero(CONFIG.MIN_CARACTERES_MOTIVO);
+        if (motivo.length < minimo) {
+          errores.push({ regla: RN.GEOCERCA, campo: 'motivoFueraRango',
+            mensaje: 'Escribe el motivo de atender fuera de la geocerca (mínimo ' + minimo + ' caracteres).' });
+        }
+      } else if (validacion !== VALIDACION_GEOCERCA.EN_SITIO) {
+        errores.push({ regla: RN.GEOCERCA, campo: 'validacionGeocerca',
+          mensaje: 'Con GPS de buena precisión la visita debe quedar "en_sitio" o "fuera_rango" con motivo.' });
+      }
+      return { valida: errores.length === 0, errores: errores };
+    }
+
+    // Camino B: Plan B obligatorio.
+    const planB = registro.planB;
+    if (!planB) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'planB',
+        mensaje: 'Sin GPS confiable: captura el Plan B con la justificación y el código de la tienda.' });
+      return { valida: false, errores: errores };
+    }
+    if (JUSTIFICACIONES_PLAN_B.indexOf(texto(planB.justificacion)) === -1) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'planB.justificacion',
+        mensaje: 'Elige una justificación válida del Plan B.' });
+    }
+
+    const codigo = texto(planB.codigoTiendaCapturado);
+    if (!codigo) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'planB.codigoTiendaCapturado',
+        mensaje: 'Captura el código de la tienda para validar la visita.' });
+    } else if (codigo !== tienda.idTienda) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'planB.codigoTiendaCapturado',
+        mensaje: 'El código capturado (' + codigo + ') no coincide con la tienda seleccionada (' +
+          tienda.idTienda + ').' });
+    }
+
+    if (validacion !== VALIDACION_GEOCERCA.MANUAL) {
+      errores.push({ regla: RN.GEOCERCA, campo: 'validacionGeocerca',
+        mensaje: 'Sin GPS confiable, validacionGeocerca debe ser "manual".' });
+    }
+
+    return { valida: errores.length === 0, errores: errores };
+  }
+
+  // ---------------------------------------------------------------------------
+  // RN-05 · Foto obligatoria del anaquel
+  // ---------------------------------------------------------------------------
+
+  function validarAnaquel(observacionesAnaquel) {
+    const errores = [];
+    const anaquel = observacionesAnaquel || {};
+    const estado = texto(anaquel.estadoExhibidor);
+
+    if (ESTADOS_EXHIBIDOR.indexOf(estado) === -1) {
+      errores.push({ regla: RN.ANAQUEL, campo: 'estadoExhibidor',
+        mensaje: 'Selecciona un estado del exhibidor (óptimo, parcial, vacío o invadido).' });
+      return { valida: false, errores: errores };
+    }
+
+    // DEFENSA RN-05: solo `vacio` e `invadido` exigen foto; `optimo` y `parcial` no.
+    if (ESTADOS_QUE_EXIGEN_FOTO.indexOf(estado) !== -1) {
+      const foto = texto(anaquel.evidenciaFotoBase64);
+      if (!foto || foto.indexOf('data:image/') !== 0) {
+        errores.push({ regla: RN.ANAQUEL, campo: 'evidenciaFotoBase64',
+          mensaje: 'El exhibidor "' + estado + '" exige foto del anaquel antes de cerrar la visita.' });
+      }
+    }
+
+    return { valida: errores.length === 0, errores: errores };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Validador central: arma la lista completa de errores de la visita.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Valida la visita completa. Esta función es el ÚNICO punto por el que la UI y el backend
+   * deciden si se puede cerrar o guardar.
+   * @param {Object} visita documento completo (registroVisita, pedido, observacionesAnaquel)
+   * @param {Object} tienda registro del catálogo (ya resuelto por el llamador)
+   * @param {Object} productosPorSku diccionario sku → producto del catálogo
+   * @returns {{ valida: boolean, errores: Array<{regla, campo, mensaje}>, pedidoRecalculado: Object }}
+   */
+  function validarVisita(visita, tienda, productosPorSku) {
+    const errores = [];
+    const v = visita || {};
+
+    // RN-01 + tienda activa + idTienda coherente.
+    const evidencia = validarEvidenciaPresencia(v.registroVisita, tienda);
+    errores.push.apply(errores, evidencia.errores);
+
+    if (tienda && v.idTienda && tienda.idTienda !== v.idTienda) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'idTienda',
+        mensaje: 'La tienda recibida (' + tienda.idTienda +
+          ') no coincide con la tienda de la visita (' + v.idTienda + ').' });
+    }
+
+    // RN-03: recalcular precios desde el catálogo; descartar lo que mandó el cliente.
+    const pedidoRecalculado = v.pedido ? calcularPedido(v.pedido, productosPorSku) : null;
+    if (pedidoRecalculado) {
+      errores.push.apply(errores, pedidoRecalculado.errores);
+    }
+
+    // Mínimos del pedido (si el preventista eligió hacer pedido).
+    if (pedidoRecalculado) {
+      const mins = validarMinimos(pedidoRecalculado, productosPorSku, { exigirPedido: true });
+      errores.push.apply(errores, mins.errores);
+    }
+
+    // RN-04: límite de crédito con el total RECALCULADO (no el enviado).
+    if (pedidoRecalculado && v.pedido) {
+      const pedidoParaCredito = {
+        metodoPago: v.pedido.metodoPago,
+        totalPedido: pedidoRecalculado.totalPedido
+      };
+      const credito = validarCredito(pedidoParaCredito, tienda);
+      errores.push.apply(errores, credito.errores);
+
+      // Método de pago válido.
+      if ([METODOS_PAGO.CONTADO, METODOS_PAGO.CREDITO].indexOf(v.pedido.metodoPago) === -1) {
+        errores.push({ regla: RN.PRECIO, campo: 'metodoPago',
+          mensaje: 'Elige un método de pago: contado o crédito.' });
+      }
+    }
+
+    // RN-05: anaquel obligatorio en toda visita.
+    const anaquel = validarAnaquel(v.observacionesAnaquel);
+    errores.push.apply(errores, anaquel.errores);
+
+    return {
+      valida: errores.length === 0,
+      errores: errores,
+      pedidoRecalculado: pedidoRecalculado
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // API pública
+  // ---------------------------------------------------------------------------
+  const Reglas = {
+    RN: RN,
+    METODOS_PAGO: METODOS_PAGO,
+    ESTADOS_EXHIBIDOR: ESTADOS_EXHIBIDOR,
+    ESTADOS_QUE_EXIGEN_FOTO: ESTADOS_QUE_EXIGEN_FOTO,
+    TIPOS_PRECIO: TIPOS_PRECIO,
+    JUSTIFICACIONES_PLAN_B: JUSTIFICACIONES_PLAN_B,
+    VALIDACION_GEOCERCA: VALIDACION_GEOCERCA,
+    distanciaMetros: distanciaMetros,
+    calcularPartida: calcularPartida,
+    calcularPedido: calcularPedido,
+    validarMinimos: validarMinimos,
+    validarCredito: validarCredito,
+    evaluarGeocerca: evaluarGeocerca,
+    validarEvidenciaPresencia: validarEvidenciaPresencia,
+    validarAnaquel: validarAnaquel,
+    validarVisita: validarVisita
+  };
+
+  raiz.Reglas = Reglas;
+
+  // En Node (backend y tests) también se usa con require('../js/reglas-negocio.js').
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = Reglas;
+  }
+})(typeof self !== 'undefined' ? self : globalThis);
