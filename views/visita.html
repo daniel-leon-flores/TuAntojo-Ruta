@@ -2,11 +2,20 @@
 <section class="vista" data-vista="visita">
   <h1>Nueva visita</h1>
 
-  <!-- Indicador de progreso de los 5 pasos (lo rellena js/vistas/visita.js) -->
-  <ol id="vis-progreso" class="progreso-pasos" aria-label="Pasos de la visita"></ol>
+  <!-- Resultado de la última visita cerrada (se ve en el paso 1 después de cerrar) -->
+  <p id="vis-salida" class="alerta alerta-info" role="status" aria-live="polite"></p>
+
+  <!-- Barra de progreso del asistente (la rellena js/vistas/visita.js) -->
+  <div class="wizard-progreso">
+    <p id="vis-progreso-texto" class="wizard-progreso-texto"></p>
+    <div class="barra-progreso" role="progressbar" aria-labelledby="vis-progreso-texto" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="vis-progreso-barra" class="barra-progreso-relleno"></div>
+    </div>
+    <ol id="vis-progreso" class="wizard-puntos" aria-hidden="true"></ol>
+  </div>
 
   <!-- ============ Paso 1 · Tienda (Integrante 4) ============ -->
-  <section id="vis-paso-tienda" class="tarjeta" aria-labelledby="vis-titulo-tienda">
+  <section id="vis-paso-tienda" class="tarjeta" data-paso="tienda" aria-labelledby="vis-titulo-tienda">
     <h2 id="vis-titulo-tienda">Paso 1 · Tienda</h2>
     <p>Elige la tienda que estás visitando.</p>
     <label for="vis-buscador" class="etiqueta">Buscar tienda</label>
@@ -16,7 +25,7 @@
   </section>
 
   <!-- ============ Paso 2 · Evidencia de presencia (Integrante 3: GPS con pre-permiso y Plan B) ============ -->
-  <section id="vis-paso-gps" class="tarjeta" aria-labelledby="vis-titulo-gps">
+  <section id="vis-paso-gps" class="tarjeta" data-paso="gps" hidden aria-labelledby="vis-titulo-gps">
     <h2 id="vis-titulo-gps">Paso 2 · Confirmar que estás en la tienda</h2>
 
     <!-- Tarjeta de Pre-Permiso (js/vistas/pre-permiso.js): explica antes de que el navegador pida el permiso -->
@@ -54,15 +63,12 @@
   </section>
 
   <!-- ============ Paso 3 · Pedido (Integrante 4) ============ -->
-  <section id="vis-paso-pedido" class="tarjeta" aria-labelledby="vis-titulo-pedido">
-    <h2 id="vis-titulo-pedido">Paso 3 · Pedido</h2>
+  <section id="vis-paso-pedido" class="tarjeta" data-paso="pedido" hidden aria-labelledby="vis-titulo-pedido">
+    <h2 id="vis-titulo-pedido">Paso 3 · Pedido (opcional)</h2>
 
     <label for="vis-buscador-producto" class="etiqueta">Buscar producto</label>
     <input id="vis-buscador-producto" class="campo" type="search" placeholder="Nombre, código o tipo de dulce" autocomplete="off">
     <ul id="vis-lista-productos" class="lista-productos" aria-live="polite"></ul>
-
-    <h3>Productos del pedido</h3>
-    <div id="vis-partidas" class="tabla-contenedor" aria-live="polite"></div>
 
     <div class="pedido-resumen">
       <div>
@@ -81,7 +87,7 @@
   </section>
 
   <!-- ============ Paso 4 · Anaquel (Integrante 3: cámara con pre-permiso, RN-05 y RN-06) ============ -->
-  <section id="vis-paso-anaquel" class="tarjeta" aria-labelledby="vis-titulo-anaquel">
+  <section id="vis-paso-anaquel" class="tarjeta" data-paso="anaquel" hidden aria-labelledby="vis-titulo-anaquel">
     <h2 id="vis-titulo-anaquel">Paso 4 · Exhibidor</h2>
     <label for="vis-estado-exhibidor" class="etiqueta">¿Cómo está el exhibidor?</label>
     <select id="vis-estado-exhibidor" class="campo">
@@ -139,14 +145,22 @@
   </section>
 
   <!-- ============ Paso 5 · Resumen y cierre (Integrante 4) ============ -->
-  <section id="vis-paso-resumen" class="tarjeta" aria-labelledby="vis-titulo-resumen">
-    <h2 id="vis-titulo-resumen">Paso 5 · Cerrar la visita</h2>
+  <section id="vis-paso-resumen" class="tarjeta" data-paso="resumen" hidden aria-labelledby="vis-titulo-resumen">
+    <h2 id="vis-titulo-resumen">Paso 5 · Revisa y confirma</h2>
+    <dl id="vis-resumen-final" class="lista-datos"></dl>
     <ul id="vis-checklist" class="checklist-rn" aria-label="Lo que falta para cerrar la visita"></ul>
-    <div id="vis-errores" class="alerta alerta-error" hidden></div>
     <div class="acciones">
-      <button id="vis-btn-cerrar" type="button" class="boton boton-primario" disabled>Cerrar visita</button>
+      <button id="vis-btn-cerrar" type="button" class="boton boton-primario" disabled>Confirmar y cerrar visita</button>
       <button id="vis-btn-reiniciar" type="button" class="boton boton-secundario">Empezar de nuevo</button>
     </div>
-    <p id="vis-salida" class="vista-subtitulo" role="status" aria-live="polite"></p>
   </section>
+
+  <!-- ============ Navegación del asistente ============ -->
+  <div class="wizard-nav">
+    <p id="vis-pista" class="wizard-pista" role="status" aria-live="polite"></p>
+    <div class="acciones">
+      <button id="vis-btn-regresar" type="button" class="boton boton-secundario">Regresar</button>
+      <button id="vis-btn-continuar" type="button" class="boton boton-primario">Continuar</button>
+    </div>
+  </div>
 </section>

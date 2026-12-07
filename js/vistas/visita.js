@@ -2,7 +2,8 @@
  * Módulo: Controlador del asistente de visita (self.Vistas.visita)
  * Responsable: Integrante 4 – philarvz – Reglas de negocio y panel (pasos 1, 3 y 5)
  *              Integrante 3 – Hardware ético y sincronización (pasos 2 y 4, y el envío al cerrar)
- * Propósito: Asistente de 5 pasos: 1) tienda, 2) evidencia de presencia (pre-permiso, GPS, Plan B),
+ * Propósito: Asistente (wizard) de 5 pasos, uno por pantalla, con barra de progreso y botones
+ *            Regresar / Continuar (solo se avanza al completar el paso actual): 1) tienda, 2) evidencia de presencia (pre-permiso, GPS, Plan B),
  *            3) pedido con RN-03/RN-04, 4) anaquel (pre-permiso, cámara, RN-05/RN-06) y 5) resumen con
  *            checklist de RN y cierre. Todo el cálculo de precios, créditos y validaciones pasa por
  *            self.Reglas (módulo UMD), así no se duplica lógica entre vista, servidor y tests.
@@ -61,6 +62,7 @@
 
   function crearEstadoVacio() {
     return {
+      pasoActual: 0,        // índice dentro de PASOS: solo se ve una pantalla a la vez
       tiendaSeleccionada: null,
       registroVisita: null,
       // Paso 2: `lectura` guarda las coordenadas leídas para reevaluar la geocerca si cambia la tienda.
@@ -82,25 +84,110 @@
   // ---------------------------------------------------------------------------
 
   const PASOS = [
-    { clave: 'tienda',   titulo: '1 · Tienda' },
-    { clave: 'gps',      titulo: '2 · Ubicación' },
-    { clave: 'pedido',   titulo: '3 · Pedido' },
-    { clave: 'anaquel',  titulo: '4 · Exhibidor' },
-    { clave: 'resumen',  titulo: '5 · Cerrar' }
+    { clave: 'tienda',   titulo: 'Tienda' },
+    { clave: 'gps',      titulo: 'Ubicación' },
+    { clave: 'pedido',   titulo: 'Pedido' },
+    { clave: 'anaquel',  titulo: 'Exhibidor' },
+    { clave: 'resumen',  titulo: 'Resumen' }
   ];
 
+  // Reglas que revisa cada paso antes de dejar pasar al siguiente (los errores salen de Reglas.validarVisita).
+  const REGLAS_POR_PASO = {
+    gps: [Reglas.RN.EVIDENCIA, Reglas.RN.GEOCERCA],
+    pedido: [Reglas.RN.PRECIO, Reglas.RN.CREDITO],
+    anaquel: [Reglas.RN.ANAQUEL, Reglas.RN.IMAGEN]
+  };
+
+  // Lo que se le dice a la persona mientras el botón Continuar está bloqueado y no hay un error más específico.
+  const PISTAS_POR_PASO = {
+    tienda: 'Elige una tienda para continuar.',
+    gps: 'Confirma que estás en la tienda para continuar.',
+    anaquel: 'Elige cómo está el exhibidor para continuar.'
+  };
+  const PISTA_PEDIDO_OPCIONAL = 'El pedido es opcional: puedes continuar sin agregar productos.';
+
+  /** Errores de validarVisita que pertenecen al paso indicado. */
+  function erroresDelPaso(clave) {
+    const reglas = REGLAS_POR_PASO[clave] || [];
+    if (!ultimaValidacion) { return []; }
+    return ultimaValidacion.errores.filter(function (error) {
+      return reglas.indexOf(error.regla) !== -1;
+    });
+  }
+
+  /**
+   * ¿Se puede salir de este paso hacia el siguiente?
+   * DEFENSA: es la regla que impide avanzar con datos a medias; usa las mismas validaciones
+   * (self.Reglas) que el cierre de la visita, solo filtradas por paso.
+   */
+  function pasoCompleto(clave) {
+    if (clave === 'tienda') { return Boolean(estado.tiendaSeleccionada); }
+    if (clave === 'gps') { return Boolean(estado.registroVisita) && erroresDelPaso(clave).length === 0; }
+    if (clave === 'pedido') { return erroresDelPaso(clave).length === 0; } // el pedido es opcional
+    if (clave === 'anaquel') { return Boolean(estado.anaquel.estadoExhibidor) && erroresDelPaso(clave).length === 0; }
+    return Boolean(ultimaValidacion && ultimaValidacion.valida);
+  }
+
+  /** Texto de ayuda bajo los botones: dice qué falta, o nada si ya se puede continuar. */
+  function textoPista(clave) {
+    if (clave === 'pedido' && pasoCompleto(clave) && estado.partidas.length === 0) { return PISTA_PEDIDO_OPCIONAL; }
+    if (pasoCompleto(clave)) { return ''; }
+    const errores = erroresDelPaso(clave);
+    if (clave !== 'gps' || estado.registroVisita) {
+      if (errores.length > 0) { return errores[0].mensaje; }
+    }
+    return PISTAS_POR_PASO[clave] || '';
+  }
+
+  /** Muestra u oculta Regresar / Continuar y bloquea Continuar hasta completar el paso. */
+  function pintarNavegacion() {
+    const clave = PASOS[estado.pasoActual].clave;
+    const esUltimo = estado.pasoActual === PASOS.length - 1;
+    $('#vis-btn-regresar').hidden = estado.pasoActual === 0;
+    $('#vis-btn-continuar').hidden = esUltimo;
+    $('#vis-btn-continuar').disabled = !pasoCompleto(clave);
+    $('#vis-pista').textContent = esUltimo ? '' : textoPista(clave);
+  }
+
+  /** Barra de progreso + puntos numerados (✓ en los pasos ya completados). */
   function pintarProgreso() {
-    const paso1 = Boolean(estado.tiendaSeleccionada);
-    const paso2 = Boolean(estado.registroVisita);
-    const paso3 = estado.partidas.length > 0;
-    const paso4 = Boolean(estado.anaquel.estadoExhibidor);
-    const paso5 = ultimaValidacion && ultimaValidacion.valida;
-    const completados = { tienda: paso1, gps: paso2, pedido: paso3, anaquel: paso4, resumen: paso5 };
-    $('#vis-progreso').innerHTML = PASOS.map(function (paso) {
-      const clase = completados[paso.clave] ? 'paso paso-ok' : 'paso paso-pendiente';
-      const icono = Iconos.html(completados[paso.clave] ? 'marca' : 'punto', { tamano: 14 });
-      return '<li class="' + clase + '">' + icono + ' ' + UI.escaparHtml(paso.titulo) + '</li>';
+    const actual = estado.pasoActual;
+    const porcentaje = Math.round(((actual + 1) / PASOS.length) * 100);
+    $('#vis-progreso-texto').textContent = 'Paso ' + (actual + 1) + ' de ' + PASOS.length + ' · ' + PASOS[actual].titulo;
+    $('#vis-progreso-barra').style.width = porcentaje + '%';
+    $('#vis-progreso-barra').parentNode.setAttribute('aria-valuenow', String(porcentaje));
+    $('#vis-progreso').innerHTML = PASOS.map(function (paso, indice) {
+      const terminado = indice < actual && pasoCompleto(paso.clave);
+      const clase = 'punto-paso' + (terminado ? ' paso-ok' : '') + (indice === actual ? ' paso-actual' : '');
+      const contenido = terminado ? Iconos.html('marca', { tamano: 14 }) : String(indice + 1);
+      return '<li class="' + clase + '">' + contenido + '</li>';
     }).join('');
+    pintarNavegacion();
+  }
+
+  /** Muestra SOLO la pantalla del paso indicado; los demás pasos conservan lo que se capturó. */
+  function irAPaso(indice) {
+    const claveAnterior = PASOS[estado.pasoActual].clave;
+    if (claveAnterior === 'anaquel' && indice !== estado.pasoActual) {
+      // DEFENSA (hardware ético): la cámara no se queda encendida al cambiar de pantalla.
+      cerrarPanelCamara();
+      raiz.PrePermiso.ocultar($('#vis-foto-prepermiso'));
+    }
+    estado.pasoActual = indice;
+    const claveNueva = PASOS[indice].clave;
+    PASOS.forEach(function (paso) {
+      $('#vis-paso-' + paso.clave).hidden = paso.clave !== claveNueva;
+    });
+    if (claveNueva === 'gps') { prepararPasoGps(); }
+    if (claveNueva === 'resumen') { pintarResumenFinal(); }
+    pintarProgreso();
+    raiz.scrollTo(0, 0);
+  }
+
+  /** Botón Continuar: solo avanza si el paso actual está completo. */
+  function alContinuar() {
+    if (!pasoCompleto(PASOS[estado.pasoActual].clave)) { return; }
+    irAPaso(estado.pasoActual + 1);
   }
 
   // ---------------------------------------------------------------------------
@@ -141,6 +228,7 @@
     const tienda = tiendas.filter(function (t) { return t.idTienda === idTienda; })[0];
     if (!tienda) { return; }
     estado.tiendaSeleccionada = tienda;
+    $('#vis-salida').textContent = '';
     $('#vis-tienda-detalle').hidden = false;
     $('#vis-tienda-detalle').innerHTML =
       '<strong>' + UI.escaparHtml(tienda.nombreTienda) + '</strong><br>' +
@@ -352,138 +440,136 @@
   // Paso 3 · Pedido (RN-03, RN-04, mínimo de compra, stock)
   // ---------------------------------------------------------------------------
 
+  /** Cantidad pedida de un producto (0 si todavía no está en el pedido). */
+  function cantidadDe(sku) {
+    const partida = estado.partidas.filter(function (p) { return p.sku === sku; })[0];
+    return partida ? partida.cantidad : 0;
+  }
+
+  /** Una fila del catálogo: imagen, datos del producto y los controles - cantidad +. */
+  function htmlProducto(producto) {
+    const sku = UI.escaparHtml(producto.sku);
+    const nombre = UI.escaparHtml(producto.nombre);
+    return '<li class="producto-opcion" data-producto="' + sku + '">' +
+      '<img class="producto-imagen" src="' + UI.escaparHtml(producto.imagenUrl || './img/placeholder-producto.svg') +
+        '" alt="" width="56" height="56" loading="lazy">' +
+      '<div class="producto-info"><strong>' + nombre + '</strong>' +
+        '<small>' + UI.escaparHtml(producto.categoria || '') + '</small>' +
+        '<small>Pieza: ' + Util.formatoMoneda(producto.precioUnitario) + ' · Mayoreo: ' +
+          Util.formatoMoneda(producto.precioMayoreo) + ' (desde ' + producto.minimoMayoreo + ' piezas) · Quedan: ' +
+          producto.stockDisponible + '</small>' +
+        '<small class="producto-detalle" data-celda="detalle"></small></div>' +
+      '<div class="selector-cantidad">' +
+        '<button type="button" class="boton-cantidad" data-menos="' + sku + '" aria-label="Quitar una pieza de ' + nombre + '">−</button>' +
+        '<input class="campo campo-cantidad" type="number" min="0" step="1" inputmode="numeric" value="0" data-cantidad="' +
+          sku + '" aria-label="Piezas de ' + nombre + '">' +
+        '<button type="button" class="boton-cantidad" data-mas="' + sku + '" aria-label="Agregar una pieza de ' + nombre + '">+</button>' +
+      '</div></li>';
+  }
+
   function pintarListaProductos() {
     const filtro = ($('#vis-buscador-producto').value || '').toLowerCase().trim();
     const filtrados = productos.filter(function (p) {
       if (!filtro) { return true; }
       return (p.nombre + ' ' + p.sku + ' ' + (p.categoria || '')).toLowerCase().indexOf(filtro) !== -1;
-    }).slice(0, 10);
+    });
 
     if (filtrados.length === 0) {
-      $('#vis-lista-productos').innerHTML = '<li class="alerta alerta-info">Sin productos que coincidan.</li>';
+      $('#vis-lista-productos').innerHTML = '<li class="alerta alerta-info">No hay productos con ese nombre.</li>';
       return;
     }
-    $('#vis-lista-productos').innerHTML = filtrados.map(function (p) {
-      return '<li class="producto-opcion"><div><strong>' + UI.escaparHtml(p.nombre) + '</strong>' +
-        '<small>' + UI.escaparHtml(p.categoria || '') + '</small>' +
-        '<small>Pieza: ' + Util.formatoMoneda(p.precioUnitario) + ' · Mayoreo: ' +
-        Util.formatoMoneda(p.precioMayoreo) + ' (desde ' + p.minimoMayoreo + ' piezas) · Quedan: ' + p.stockDisponible + '</small>' +
-        '</div>' +
-        '<button type="button" class="boton boton-secundario" data-agregar="' + UI.escaparHtml(p.sku) +
-        '">Agregar</button></li>';
-    }).join('');
+    $('#vis-lista-productos').innerHTML = filtrados.map(htmlProducto).join('');
+    actualizarFilasProductos();
   }
 
-  function agregarPartida(sku) {
-    const existente = estado.partidas.filter(function (p) { return p.sku === sku; })[0];
-    if (existente) {
-      existente.cantidad += 1;
+  /**
+   * Sincroniza cada fila con el pedido: cantidad visible, botones - y + habilitados o no, precio aplicado
+   * (RN-03: se muestra como texto, nunca como campo editable) y total.
+   * DEFENSA: NO se vuelve a dibujar la lista al teclear una cantidad: si se reemplazara el <input> en cada
+   * tecla perdería el foco y "24" quedaría en "2". Por eso solo se actualizan textos y botones, y el valor
+   * del campo únicamente cuando la persona no lo está editando.
+   */
+  function actualizarFilasProductos() {
+    const pedidoCalc = calcularPedidoActual();
+    const partidaPorSku = {};
+    pedidoCalc.items.forEach(function (partida) { partidaPorSku[partida.sku] = partida; });
+
+    $$('#vis-lista-productos li[data-producto]').forEach(function (fila) {
+      const sku = fila.getAttribute('data-producto');
+      const cantidad = cantidadDe(sku);
+      const producto = productosPorSku[sku] || {};
+      const campo = fila.querySelector('input[data-cantidad]');
+      if (document.activeElement !== campo) { campo.value = String(cantidad); }
+      fila.classList.toggle('producto-seleccionado', cantidad > 0);
+      fila.querySelector('[data-menos]').disabled = cantidad === 0;
+      fila.querySelector('[data-mas]').disabled = cantidad >= Number(producto.stockDisponible);
+      fila.querySelector('[data-celda="detalle"]').textContent = textoDetallePartida(partidaPorSku[sku]);
+    });
+    $('#vis-total').textContent = Util.formatoMoneda(pedidoCalc.totalPedido);
+  }
+
+  /** "Precio aplicado: $4.50 (Mayoreo) · Importe: $108.00", o vacío si el producto no está en el pedido. */
+  function textoDetallePartida(partida) {
+    if (!partida) { return ''; }
+    return 'Precio aplicado: ' + Util.formatoMoneda(partida.precioAplicado) + ' (' +
+      (ETIQUETAS_TIPO_PRECIO[partida.tipoPrecio] || partida.tipoPrecio) + ') · Importe: ' +
+      Util.formatoMoneda(partida.subtotal);
+  }
+
+  /**
+   * Fija la cantidad de un producto. Con 0 el producto se quita del pedido; la primera vez que
+   * pasa de 0 a más se avisa con un mensaje de confirmación.
+   */
+  function fijarCantidad(sku, cantidad) {
+    const anterior = cantidadDe(sku);
+    const partida = estado.partidas.filter(function (p) { return p.sku === sku; })[0];
+    if (cantidad <= 0) {
+      estado.partidas = estado.partidas.filter(function (p) { return p.sku !== sku; });
+    } else if (partida) {
+      partida.cantidad = cantidad;
     } else {
-      estado.partidas.push({ sku: sku, cantidad: 1 });
+      estado.partidas.push({ sku: sku, cantidad: cantidad });
     }
-    pintarPartidas();
+    if (anterior === 0 && cantidad > 0) {
+      const producto = productosPorSku[sku] || {};
+      UI.toast((producto.nombre || sku) + ' se agregó al pedido.', 'ok');
+    }
+    actualizarFilasProductos();
     pintarAvisoCredito();
     revalidarYPintarResumen();
   }
 
-  function buscarPartida(sku) {
-    return estado.partidas.filter(function (partida) { return partida.sku === sku; })[0] || null;
+  /** Clic en - o + (un solo manejador para toda la lista). */
+  function alPulsarCantidad(evento) {
+    const botonMas = evento.target.closest('button[data-mas]');
+    const botonMenos = evento.target.closest('button[data-menos]');
+    if (botonMas) {
+      const sku = botonMas.getAttribute('data-mas');
+      fijarCantidad(sku, cantidadDe(sku) + 1);
+    } else if (botonMenos) {
+      const sku = botonMenos.getAttribute('data-menos');
+      fijarCantidad(sku, cantidadDe(sku) - 1);
+    }
   }
 
   /**
-   * Mientras el preventista TECLEA la cantidad (evento `input`).
-   * DEFENSA: aquí NO se vuelve a dibujar la tabla: si se reemplazara el <input> en cada tecla, el
-   * campo perdería el foco y solo entraría el primer dígito ("24" quedaba en "2"). Solo se
-   * actualizan las celdas de texto (tipo, precio, subtotal) y el total. Un campo vacío o con 0
-   * se ignora mientras escribe: puede estar borrando para teclear otro número.
+   * Mientras la persona TECLEA la cantidad (evento `input`). Un campo vacío o con 0 se ignora aquí:
+   * puede estar borrando para escribir otro número; se resuelve al terminar (`change`).
    */
   function alEscribirCantidad(campo) {
-    const partida = buscarPartida(campo.getAttribute('data-cantidad'));
     const cantidad = Number(campo.value);
-    if (!partida || !Number.isInteger(cantidad) || cantidad <= 0) { return; }
-    partida.cantidad = cantidad;
-    actualizarCeldasPartidas();
-    pintarAvisoCredito();
-    revalidarYPintarResumen();
+    if (campo.value === '' || !Number.isInteger(cantidad) || cantidad <= 0) { return; }
+    fijarCantidad(campo.getAttribute('data-cantidad'), cantidad);
   }
 
-  /**
-   * Cuando el preventista TERMINA de editar (evento `change`: sale del campo o pulsa Enter).
-   * 0 quita la partida; un valor vacío o inválido regresa a la última cantidad válida.
-   */
+  /** Cuando termina de editar: 0 quita el producto; un valor vacío o inválido regresa a la cantidad guardada. */
   function alConfirmarCantidad(campo) {
     const sku = campo.getAttribute('data-cantidad');
     const cantidad = Number(campo.value);
-    if (campo.value !== '' && cantidad === 0) {
-      quitarPartida(sku);
-      return;
+    if (campo.value !== '' && Number.isInteger(cantidad) && cantidad >= 0) {
+      fijarCantidad(sku, cantidad);
     }
-    if (!Number.isInteger(cantidad) || cantidad < 0 || campo.value === '') {
-    }
-    pintarPartidas();
-  }
-
-  function quitarPartida(sku) {
-    estado.partidas = estado.partidas.filter(function (p) { return p.sku !== sku; });
-    pintarPartidas();
-    pintarAvisoCredito();
-    revalidarYPintarResumen();
-  }
-
-  /** Dibuja la tabla de partidas con precio NO editable (texto, nunca input) · RN-03. */
-  function pintarPartidas() {
-    const pedidoCalc = calcularPedidoActual();
-    if (estado.partidas.length === 0) {
-      $('#vis-partidas').innerHTML = '<p class="vista-subtitulo">Todavía no agregas productos. El pedido es opcional.</p>';
-      $('#vis-total').textContent = Util.formatoMoneda(0);
-      return;
-    }
-    const filas = pedidoCalc.items.map(function (partida) {
-      const producto = productosPorSku[partida.sku] || {};
-      return '<tr data-fila="' + UI.escaparHtml(partida.sku) + '">' +
-        '<td><strong>' + UI.escaparHtml(producto.nombre || partida.sku) + '</strong>' +
-          '<small>' + UI.escaparHtml(partida.sku) + '</small></td>' +
-        '<td><input class="campo campo-cantidad" type="number" min="0" step="1" inputmode="numeric" value="' +
-          partida.cantidad + '" data-cantidad="' + UI.escaparHtml(partida.sku) + '" aria-label="Cantidad de ' +
-          UI.escaparHtml(producto.nombre || partida.sku) + '"></td>' +
-        '<td><span class="chip ' + claseChipTipoPrecio(partida.tipoPrecio) + '" data-celda="tipo">' +
-          UI.escaparHtml(ETIQUETAS_TIPO_PRECIO[partida.tipoPrecio] || partida.tipoPrecio) + '</span></td>' +
-        '<td class="numero" data-celda="precio">' + Util.formatoMoneda(partida.precioAplicado) + '</td>' +
-        '<td class="numero" data-celda="subtotal">' + Util.formatoMoneda(partida.subtotal) + '</td>' +
-        '<td><button type="button" class="boton boton-peligro" data-quitar="' + UI.escaparHtml(partida.sku) +
-          '" aria-label="Quitar ' + UI.escaparHtml(producto.nombre || partida.sku) + '">' +
-          Iconos.html('cerrar') + '</button></td>' +
-        '</tr>';
-    }).join('');
-    $('#vis-partidas').innerHTML =
-      '<table class="tabla"><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th>' +
-      '<th class="numero">Por pieza</th><th class="numero">Importe</th><th></th></tr></thead>' +
-      '<tbody>' + filas + '</tbody></table>';
-    $('#vis-total').textContent = Util.formatoMoneda(pedidoCalc.totalPedido);
-  }
-
-  /** Verde para mayoreo, azul para unitario: el preventista ve de un vistazo qué precio aplicó (RN-03). */
-  function claseChipTipoPrecio(tipoPrecio) {
-    if (tipoPrecio === Reglas.TIPOS_PRECIO.MAYOREO) { return 'chip-ok'; }
-    return 'chip-info';
-  }
-
-  /**
-   * Actualiza solo los TEXTOS de cada fila (tipo, precio, subtotal) y el total, sin tocar los
-   * <input> de cantidad, para no quitarle el foco al preventista mientras escribe.
-   */
-  function actualizarCeldasPartidas() {
-    const pedidoCalc = calcularPedidoActual();
-    pedidoCalc.items.forEach(function (partida) {
-      const fila = $('tr[data-fila="' + partida.sku + '"]');
-      if (!fila) { return; }
-      const chipTipo = fila.querySelector('[data-celda="tipo"]');
-      chipTipo.textContent = partida.tipoPrecio;
-      chipTipo.className = 'chip ' + claseChipTipoPrecio(partida.tipoPrecio);
-      fila.querySelector('[data-celda="precio"]').textContent = Util.formatoMoneda(partida.precioAplicado);
-      fila.querySelector('[data-celda="subtotal"]').textContent = Util.formatoMoneda(partida.subtotal);
-    });
-    $('#vis-total').textContent = Util.formatoMoneda(pedidoCalc.totalPedido);
+    campo.value = String(cantidadDe(sku));
   }
 
   function calcularPedidoActual() {
@@ -700,15 +786,16 @@
     { regla: Reglas.RN.ANAQUEL, descripcion: 'Revisaste el exhibidor' },
     { regla: Reglas.RN.IMAGEN, descripcion: 'La foto está lista' }
   ];
+  const TEXTO_SIN_FOTO_NECESARIA = 'Sin foto (no hace falta)';
 
   /**
    * RN-06 la garantiza camera-helper: TODA foto pasa por el canvas (800 px, JPEG 0.7) antes de llegar
-   * aquí, tanto la de la cámara como la del respaldo <input type="file">. El checklist solo avisa
-   * si no hay foto; el tamaño y el peso reales se pueden revisar en fotoInfo.
+   * aquí, tanto la de la cámara como la del respaldo <input type="file">. El checklist solo dice si
+   * hay foto; el tamaño y el peso reales se pueden revisar en fotoInfo.
    */
-  function detalleRn06() {
-    if (estado.anaquel.evidenciaFotoBase64 && estado.anaquel.fotoInfo) { return ''; }
-    return ' (no hay foto)';
+  function descripcionDelItem(item) {
+    if (item.regla !== Reglas.RN.IMAGEN) { return item.descripcion; }
+    return estado.anaquel.evidenciaFotoBase64 ? item.descripcion : TEXTO_SIN_FOTO_NECESARIA;
   }
 
   function pintarChecklist(errores) {
@@ -719,15 +806,64 @@
     $('#vis-checklist').innerHTML = CHECKLIST_BASE.map(function (item) {
       const problemas = porRegla[item.regla] || [];
       const ok = problemas.length === 0;
-      const detalle = item.regla === Reglas.RN.IMAGEN ? UI.escaparHtml(detalleRn06()) : '';
       return '<li class="' + (ok ? 'paso-ok' : 'paso-error') + '">' +
         Iconos.html(ok ? 'marca' : 'cerrar', { tamano: 16 }) + ' ' +
-        UI.escaparHtml(item.descripcion) + detalle +
+        UI.escaparHtml(descripcionDelItem(item)) +
         (ok ? '' : '<ul>' + problemas.map(function (m) {
           return '<li>' + UI.escaparHtml(m) + '</li>';
         }).join('') + '</ul>') +
         '</li>';
     }).join('');
+  }
+
+  /** Una fila del resumen final; el contenido ya viene con el texto escapado. */
+  function filaResumen(titulo, contenidoHtml) {
+    return '<dt>' + titulo + '</dt><dd>' + contenidoHtml + '</dd>';
+  }
+
+  function textoUbicacionResumen(registro) {
+    const partes = [UI.etiqueta('ubicacion', registro.validacionGeocerca)];
+    if (registro.distanciaMetros !== null && registro.distanciaMetros !== undefined) {
+      partes.push('a ' + registro.distanciaMetros + ' metros de la tienda');
+    }
+    if (registro.motivoFueraRango) { partes.push('motivo: ' + registro.motivoFueraRango); }
+    return UI.escaparHtml(partes.join(' · '));
+  }
+
+  function textoPedidoResumen(pedidoCalc) {
+    if (pedidoCalc.items.length === 0) { return 'Sin pedido'; }
+    return pedidoCalc.items.map(function (partida) {
+      const producto = productosPorSku[partida.sku] || {};
+      return UI.escaparHtml(partida.cantidad + ' × ' + (producto.nombre || partida.sku) + ' — ' +
+        Util.formatoMoneda(partida.subtotal));
+    }).join('<br>');
+  }
+
+  function textoExhibidorResumen(anaquel) {
+    const partes = [UI.etiqueta('exhibidor', anaquel.estadoExhibidor)];
+    if (anaquel.requiereMantenimiento) { partes.push('necesita arreglo'); }
+    partes.push(anaquel.evidenciaFotoBase64 ? 'con foto' : 'sin foto');
+    if (anaquel.comentarios) { partes.push('comentario: ' + anaquel.comentarios); }
+    return UI.escaparHtml(partes.join(' · '));
+  }
+
+  /** Paso 5: resumen de lo capturado en los pasos anteriores, para revisarlo antes de confirmar. */
+  function pintarResumenFinal() {
+    const tienda = estado.tiendaSeleccionada;
+    const registro = estado.registroVisita;
+    if (!tienda || !registro) { return; }
+    const pedidoCalc = calcularPedidoActual();
+    const filas = [
+      filaResumen('Tienda', UI.escaparHtml(tienda.nombreTienda)),
+      filaResumen('Ubicación', textoUbicacionResumen(registro)),
+      filaResumen('Pedido', textoPedidoResumen(pedidoCalc))
+    ];
+    if (pedidoCalc.items.length > 0) {
+      filas.push(filaResumen('Total', UI.escaparHtml(Util.formatoMoneda(pedidoCalc.totalPedido))));
+      filas.push(filaResumen('Forma de pago', UI.escaparHtml(UI.etiqueta('pago', estado.metodoPago))));
+    }
+    filas.push(filaResumen('Exhibidor', textoExhibidorResumen(estado.anaquel)));
+    $('#vis-resumen-final').innerHTML = filas.join('');
   }
 
   function revalidarYPintarResumen() {
@@ -738,7 +874,6 @@
         mensaje: 'Elige una tienda para empezar.' }] };
       pintarChecklist(ultimaValidacion.errores);
       $('#vis-btn-cerrar').disabled = true;
-      $('#vis-errores').hidden = true;
       pintarProgreso();
       return;
     }
@@ -746,13 +881,6 @@
     ultimaValidacion = Reglas.validarVisita(visita, tienda, productosPorSku);
     pintarChecklist(ultimaValidacion.errores);
     $('#vis-btn-cerrar').disabled = !ultimaValidacion.valida;
-    $('#vis-errores').hidden = ultimaValidacion.valida;
-    if (!ultimaValidacion.valida) {
-      $('#vis-errores').innerHTML = '<strong>Para cerrar la visita falta:</strong>' +
-        '<ul>' + ultimaValidacion.errores.map(function (e) {
-          return '<li>' + UI.escaparHtml(e.mensaje) + '</li>';
-        }).join('') + '</ul>';
-    }
     pintarProgreso();
   }
 
@@ -822,11 +950,10 @@
     contenedor.querySelector('input[name="vis-metodo"][value="contado"]').checked = true;
     pintarListaTiendas();
     pintarListaProductos();
-    pintarPartidas();
     pintarPasoGps();
-    prepararPasoGps();
     pintarAvisoCredito();
     pintarEstadoFoto();
+    irAPaso(0);
     revalidarYPintarResumen();
     if (limpiarSalida) { $('#vis-salida').textContent = ''; }
   }
@@ -885,21 +1012,14 @@
     });
 
     $('#vis-buscador-producto').addEventListener('input', pintarListaProductos);
-    $('#vis-lista-productos').addEventListener('click', function (evento) {
-      const boton = evento.target.closest('button[data-agregar]');
-      if (boton) { agregarPartida(boton.getAttribute('data-agregar')); }
-    });
-    $('#vis-partidas').addEventListener('input', function (evento) {
+    $('#vis-lista-productos').addEventListener('click', alPulsarCantidad);
+    $('#vis-lista-productos').addEventListener('input', function (evento) {
       const campo = evento.target.closest('input[data-cantidad]');
       if (campo) { alEscribirCantidad(campo); }
     });
-    $('#vis-partidas').addEventListener('change', function (evento) {
+    $('#vis-lista-productos').addEventListener('change', function (evento) {
       const campo = evento.target.closest('input[data-cantidad]');
       if (campo) { alConfirmarCantidad(campo); }
-    });
-    $('#vis-partidas').addEventListener('click', function (evento) {
-      const boton = evento.target.closest('button[data-quitar]');
-      if (boton) { quitarPartida(boton.getAttribute('data-quitar')); }
     });
     $$('input[name="vis-metodo"]').forEach(function (radio) {
       radio.addEventListener('change', function () {
@@ -928,6 +1048,8 @@
     $('#vis-btn-sin-foto').addEventListener('click', quitarFoto);
     document.addEventListener('visibilitychange', alCambiarVisibilidad);
 
+    $('#vis-btn-regresar').addEventListener('click', function () { irAPaso(estado.pasoActual - 1); });
+    $('#vis-btn-continuar').addEventListener('click', alContinuar);
     $('#vis-btn-cerrar').addEventListener('click', cerrarVisita);
     $('#vis-btn-reiniciar').addEventListener('click', function () { reiniciarAsistente(true); });
   }
@@ -942,7 +1064,7 @@
       contenedor = elemento;
       conectarEventos();
       pintarEstadoFoto();
-      prepararPasoGps();
+      irAPaso(0);
       // Intenta refrescar catálogos en segundo plano por si hay red; la UI usa IndexedDB.
       if (raiz.Catalogos && raiz.navigator.onLine !== false) {
         raiz.Catalogos.cargar().catch(function () { /* sin red: se usa lo guardado */ });
