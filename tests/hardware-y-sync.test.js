@@ -222,6 +222,51 @@ prueba('SyncCore.procesarOutbox: 201 y duplicado cuentan como sincronizadas', fu
   });
 });
 
+/** Cache API falsa: anota qué URLs se borran de qué caché. */
+function instalarCachesFalso() {
+  const borradas = [];
+  globalThis.caches = {
+    open: function (nombre) {
+      return Promise.resolve({
+        delete: function (url) { borradas.push({ cache: nombre, url: url }); return Promise.resolve(true); }
+      });
+    }
+  };
+  return borradas;
+}
+
+prueba('SyncCore: una visita CON pedido aceptada borra la copia de GET /productos (el stock cambió)', function () {
+  const borradas = instalarCachesFalso();
+  globalThis.fetch = function () { return Promise.resolve(respuestaFalsa(201)); };
+  return cargarSyncCore().enviarVisita({ idVisita: 'A', pedido: { items: [] } }).then(function (resultado) {
+    delete globalThis.caches;
+    assert.strictEqual(resultado.estado, ESTADOS.SINCRONIZADO);
+    assert.strictEqual(borradas.length, 1);
+    assert.strictEqual(borradas[0].cache, CONFIG.CACHES.CATALOGOS);
+    assert.ok(/\/api\/productos$/.test(borradas[0].url));
+  });
+});
+
+prueba('SyncCore: visita SIN pedido, rechazada (422) o sin red NO toca la caché de productos', function () {
+  const borradas = instalarCachesFalso();
+  const envios = [
+    function () { return Promise.resolve(respuestaFalsa(201)); },
+    function () { return Promise.resolve(respuestaFalsa(422, { errores: [{ mensaje: 'Sin stock' }] })); },
+    function () { return Promise.reject(new Error('Failed to fetch')); }
+  ];
+  const visitas = [{ idVisita: 'A', pedido: null }, { idVisita: 'B', pedido: {} }, { idVisita: 'C', pedido: {} }];
+  const syncCore = cargarSyncCore();
+  return visitas.reduce(function (cadena, visita, indice) {
+    return cadena.then(function () {
+      globalThis.fetch = envios[indice];
+      return syncCore.enviarVisita(visita);
+    });
+  }, Promise.resolve()).then(function () {
+    delete globalThis.caches;
+    assert.strictEqual(borradas.length, 0);
+  });
+});
+
 prueba('SyncCore.procesarOutbox: 422 → error con motivo; 503 y caída de red → siguen pendientes', function () {
   const visitas = [
     { idVisita: 'A', estatusSync: ESTADOS.PENDIENTE },
