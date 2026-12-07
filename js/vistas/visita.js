@@ -55,6 +55,11 @@
   let tiendas = [];
   let productos = [];
   let productosPorSku = {};
+  // DEFENSA RN-04: por tienda, cuánto crédito ya debe (suma de visitas a crédito previas, locales y
+  // del servidor). Baja lo mostrado como "disponible" y entra en validarVisita para bloquear un
+  // pedido a crédito que, sumado a lo adeudado, pase del límite del catálogo.
+  let creditoUsadoPorTienda = {};
+  let cancelarSuscripcionSync = null;
   const estado = crearEstadoVacio();
 
   function $(selector) { return contenedor ? contenedor.querySelector(selector) : null; }
@@ -194,6 +199,26 @@
   // Paso 1 · Tienda
   // ---------------------------------------------------------------------------
 
+  /** Cuánto crédito YA le debe esa tienda a TuAntojo, excluyendo el borrador actual. */
+  function creditoUsadoDe(idTienda) {
+    if (!idTienda) { return 0; }
+    return Number(creditoUsadoPorTienda[idTienda]) || 0;
+  }
+
+  /** Lo que todavía puede comprar a crédito: `limiteCredito − creditoUsado` (nunca menor a cero). */
+  function creditoDisponibleDe(tienda) {
+    if (!tienda) { return 0; }
+    return Reglas.calcularCreditoDisponible(tienda, creditoUsadoDe(tienda.idTienda));
+  }
+
+  /** Texto corto para la lista: "Crédito disponible: $300 de $1,500". */
+  function textoCreditoDisponible(tienda) {
+    if (!tienda) { return ''; }
+    const disponible = creditoDisponibleDe(tienda);
+    return 'Crédito disponible: ' + Util.formatoMoneda(disponible) + ' de ' +
+      Util.formatoMoneda(tienda.limiteCredito);
+  }
+
   function pintarListaTiendas() {
     const filtro = ($('#vis-buscador').value || '').toLowerCase().trim();
     const filtradas = tiendas.filter(function (t) {
@@ -216,7 +241,7 @@
         '<strong>' + UI.escaparHtml(t.nombreTienda) + '</strong>' +
         '<small>' + UI.escaparHtml(t.idTienda) + ' · ' + UI.escaparHtml(t.propietario || '') +
         (inactiva ? ' · <em>No disponible</em>' : '') + '</small>' +
-        '<small>Crédito: ' + Util.formatoMoneda(t.limiteCredito) + '</small>' +
+        '<small>' + UI.escaparHtml(textoCreditoDisponible(t)) + '</small>' +
         '</button></li>';
     }).join('');
   }
@@ -233,7 +258,7 @@
     $('#vis-tienda-detalle').innerHTML =
       '<strong>' + UI.escaparHtml(tienda.nombreTienda) + '</strong><br>' +
       UI.escaparHtml(tienda.direccion || '') + '<br>' +
-      'Crédito: ' + Util.formatoMoneda(tienda.limiteCredito);
+      UI.escaparHtml(textoCreditoDisponible(tienda));
     pintarListaTiendas();
     alCambiarTienda();
     pintarAvisoCredito();
@@ -595,7 +620,7 @@
     }
     const pedidoCalc = calcularPedidoActual();
     const resultado = Reglas.validarCredito({ metodoPago: Reglas.METODOS_PAGO.CREDITO,
-      totalPedido: pedidoCalc.totalPedido }, tienda);
+      totalPedido: pedidoCalc.totalPedido }, tienda, creditoUsadoDe(tienda.idTienda));
     if (resultado.valida) {
       radioCredito.disabled = false;
       aviso.hidden = true;
@@ -896,7 +921,8 @@
       return;
     }
     const visita = construirVisitaBorrador();
-    ultimaValidacion = Reglas.validarVisita(visita, tienda, productosPorSku);
+    ultimaValidacion = Reglas.validarVisita(visita, tienda, productosPorSku,
+      { creditoUsado: creditoUsadoDe(tienda.idTienda) });
     pintarChecklist(ultimaValidacion.errores);
     $('#vis-btn-cerrar').disabled = !ultimaValidacion.valida;
     pintarProgreso();
@@ -928,6 +954,9 @@
     const folio = visita.pedido ? ' Folio del pedido: ' + visita.pedido.folioLocal + '.' : '';
     reiniciarAsistente(false);
     $('#vis-salida').innerHTML = Iconos.html(cierre.icono) + ' ' + UI.escaparHtml(cierre.texto + folio);
+    // DEFENSA RN-04: la visita recién cerrada ya apartó crédito; recalculamos para que el disponible
+    // baje de inmediato en la lista (sin esperar al próximo montaje).
+    recargarCreditoUsadoPorTienda();
   }
 
   function cerrarVisita() {
@@ -999,6 +1028,67 @@
       if (tiendas.length === 0 || productos.length === 0) {
         UI.toast('Aún no hay tiendas ni productos guardados. Abre la app una vez con internet.', 'aviso', 6000);
       }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Crédito acumulado por tienda (RN-04 descontado)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Visitas locales a tomar en cuenta: todo lo del Outbox (pendiente/sincronizado/error).
+   * DEFENSA: usamos el Outbox, no solo bitácora, porque el Outbox guarda el `pedido` completo y la
+   * bitácora solo el resumen ligero. Un pedido local pendiente también "aparta" crédito aunque
+   * todavía no haya llegado al servidor.
+   */
+  function pedidosLocales() {
+    return raiz.DB.obtenerTodos(raiz.DB.STORES.OUTBOX).then(null, function (error) {
+      console.warn('[VISITA] No se pudo leer el Outbox para calcular crédito:', error.message);
+      return [];
+    });
+  }
+
+  /** Visitas que ya tiene el servidor (de TODOS los dispositivos); sin red → arreglo vacío. */
+  function pedidosServidor() {
+    if (!raiz.HistorialServidor) { return Promise.resolve([]); }
+    return raiz.HistorialServidor.pedirVisitas().then(function (resultado) {
+      return (resultado && resultado.visitas) || [];
+    });
+  }
+
+  /**
+   * Recarga la tabla `creditoUsadoPorTienda` sumando las deudas a crédito de cada tienda.
+   * DEFENSA: una visita puede estar tanto en el servidor como en el Outbox local (misma `idVisita`);
+   * Reglas.calcularCreditoUsado trabaja por id para evitar doble conteo, por eso unimos ambas fuentes
+   * por `idVisita` antes de sumar.
+   * @returns {Promise<Object>} mapa { idTienda: creditoUsadoEnPesos }
+   */
+  function recargarCreditoUsadoPorTienda() {
+    return Promise.all([pedidosLocales(), pedidosServidor()]).then(function (fuentes) {
+      const porId = {};
+      fuentes[0].forEach(function (visita) { if (visita && visita.idVisita) { porId[visita.idVisita] = visita; } });
+      fuentes[1].forEach(function (visita) {
+        if (visita && visita.idVisita && !porId[visita.idVisita]) { porId[visita.idVisita] = visita; }
+      });
+      const visitas = Object.keys(porId).map(function (idVisita) { return porId[idVisita]; });
+      const mapa = {};
+      tiendas.forEach(function (tienda) {
+        mapa[tienda.idTienda] = Reglas.calcularCreditoUsado(visitas, tienda.idTienda);
+      });
+      creditoUsadoPorTienda = mapa;
+      pintarListaTiendas();
+      if (estado.tiendaSeleccionada) {
+        $('#vis-tienda-detalle').innerHTML =
+          '<strong>' + UI.escaparHtml(estado.tiendaSeleccionada.nombreTienda) + '</strong><br>' +
+          UI.escaparHtml(estado.tiendaSeleccionada.direccion || '') + '<br>' +
+          UI.escaparHtml(textoCreditoDisponible(estado.tiendaSeleccionada));
+      }
+      pintarAvisoCredito();
+      revalidarYPintarResumen();
+      return mapa;
+    }).catch(function (error) {
+      console.warn('[VISITA] No se pudo calcular el crédito usado:', error.message);
+      return {};
     });
   }
 
@@ -1087,17 +1177,24 @@
       if (raiz.Catalogos && raiz.navigator.onLine !== false) {
         raiz.Catalogos.cargar().catch(function () { /* sin red: se usa lo guardado */ });
       }
-      cargarCatalogos().then(revalidarYPintarResumen);
+      cargarCatalogos()
+        .then(recargarCreditoUsadoPorTienda)
+        .then(revalidarYPintarResumen);
+      // Cuando el SW avisa que terminó de sincronizar, el crédito usado puede cambiar: lo recalculamos.
+      cancelarSuscripcionSync = raiz.App.suscribir('SYNC_RESULTADO', recargarCreditoUsadoPorTienda);
     },
     desmontar: function () {
       // DEFENSA: al salir de la vista la cámara se apaga y se cancela cualquier lectura de GPS.
       document.removeEventListener('visibilitychange', alCambiarVisibilidad);
       raiz.Camara.detener();
       raiz.Geo.detener();
+      if (cancelarSuscripcionSync) { cancelarSuscripcionSync(); }
+      cancelarSuscripcionSync = null;
       contenedor = null;
       tiendas = [];
       productos = [];
       productosPorSku = {};
+      creditoUsadoPorTienda = {};
       Object.assign(estado, crearEstadoVacio());
       ultimaValidacion = null;
     }

@@ -109,15 +109,21 @@ function revalidarVisita(visita) {
     return Promise.resolve({ valida: false, visita: visita, errores: [{ regla: 'RN-01', campo: 'servidor',
       mensaje: 'Reglas de negocio no disponibles en el servidor.' }] });
   }
-  return Promise.all([Repositorio.obtenerEstablecimiento(visita.idTienda), Repositorio.obtenerProductosPorSku()])
-    .then(function (datos) {
-      const tienda = datos[0];
-      const productosPorSku = datos[1];
-      if (!tienda) { return resultadoTiendaInexistente(visita); }
-      const resultado = Reglas.validarVisita(visita, tienda, productosPorSku);
-      aplicarPedidoRecalculado(visita, resultado.pedidoRecalculado);
-      return { valida: resultado.valida, errores: resultado.errores, visita: visita };
-    });
+  // DEFENSA RN-04: sumamos el crédito que esa tienda ya debe (excluyendo esta misma visita por si
+  // llegó duplicada) para que el límite se trate como un TOPE acumulado y no por pedido.
+  return Promise.all([
+    Repositorio.obtenerEstablecimiento(visita.idTienda),
+    Repositorio.obtenerProductosPorSku(),
+    Repositorio.sumarCreditoUsado(visita.idTienda, visita.idVisita)
+  ]).then(function (datos) {
+    const tienda = datos[0];
+    const productosPorSku = datos[1];
+    const creditoUsado = datos[2];
+    if (!tienda) { return resultadoTiendaInexistente(visita); }
+    const resultado = Reglas.validarVisita(visita, tienda, productosPorSku, { creditoUsado: creditoUsado });
+    aplicarPedidoRecalculado(visita, resultado.pedidoRecalculado);
+    return { valida: resultado.valida, errores: resultado.errores, visita: visita };
+  });
 }
 
 // ---------------------------------------------------------------------------
