@@ -335,7 +335,18 @@ function responderDuplicado(res, idVisita) {
   responderJson(res, 200, { ok: true, duplicado: true, idVisita: idVisita });
 }
 
-/** Marca la visita como sincronizada y la guarda; si otro POST ya la guardó, responde "duplicado". */
+/**
+ * Otra venta se llevó las piezas entre la validación y el guardado: la visita se rechaza completa con 422
+ * (la app la deja como "con problema" y muestra este mensaje en lugar de reintentar sin fin).
+ */
+function responderStockInsuficiente(res, error) {
+  responderJson(res, 422, { ok: false, errores: [{ regla: 'STOCK', campo: 'pedido', mensaje: error.message }] });
+}
+
+/**
+ * Marca la visita como sincronizada y la guarda descontando el inventario; si otro POST ya la guardó,
+ * responde "duplicado" (sin descontar de nuevo).
+ */
 function guardarVisitaValida(res, visita) {
   const ahora = new Date().toISOString();
   visita.estatusSync = 'sincronizado';
@@ -343,10 +354,15 @@ function guardarVisitaValida(res, visita) {
   visita.recibidoEn = ahora;
   if (visita.registroVisita) { visita.registroVisita.estatusSync = 'sincronizado'; }
 
-  return Repositorio.guardarVisita(visita).then(function (creada) {
-    if (!creada) { return responderDuplicado(res, visita.idVisita); }
-    responderJson(res, 201, { ok: true, idVisita: visita.idVisita, recibidoEn: ahora });
-  });
+  return Repositorio.guardarVisitaDescontandoStock(visita)
+    .then(function (creada) {
+      if (!creada) { return responderDuplicado(res, visita.idVisita); }
+      responderJson(res, 201, { ok: true, idVisita: visita.idVisita, recibidoEn: ahora });
+    })
+    .catch(function (error) {
+      if (error.codigo !== Repositorio.CODIGO_STOCK_INSUFICIENTE) { throw error; }
+      responderStockInsuficiente(res, error);
+    });
 }
 
 function validarYGuardarVisita(res, visita) {
@@ -363,7 +379,7 @@ function postVisita(req, res) {
     .then(function (texto) {
       const visita = leerVisitaDelCuerpo(texto);
       // IDEMPOTENCIA (capa 4 contra duplicados): un reenvío responde éxito sin volver a guardar.
-      // Además, PostgreSQL lo garantiza con la llave primaria (ver Repositorio.guardarVisita).
+      // Además, PostgreSQL lo garantiza con la llave primaria (ver Repositorio.guardarVisitaDescontandoStock).
       return Repositorio.existeVisita(visita.idVisita).then(function (existe) {
         if (existe) { return responderDuplicado(res, visita.idVisita); }
         return validarYGuardarVisita(res, visita);

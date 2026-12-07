@@ -30,6 +30,9 @@ de “cero dependencias” que el equipo autorizó solo para el backend.
    ```
    Si solo quieres cargar/recargar los datos iniciales sin levantar el servidor: `npm run sembrar`
    (es seguro repetirlo: actualiza lo existente, no duplica).
+   **Ojo con el inventario:** cada pedido recibido en `POST /api/visitas` descuenta `stockDisponible` en la base
+   (en la misma transacción que guarda la visita). `npm run sembrar` vuelve a escribir el stock inicial de
+   `data/seed.json`, así que úsalo para "rellenar" el almacén antes de una demo.
 
 El frontend detecta `localhost` / `127.0.0.1` y usa `http://<host>:3000` automáticamente (`js/config.js`).
 Para servirlo en local usa cualquier servidor estático (por ejemplo la extensión *Live Server* de VS Code, o

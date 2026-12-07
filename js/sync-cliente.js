@@ -93,6 +93,20 @@
       });
   }
 
+  /**
+   * Vuelve a descargar los catálogos (el servidor ya descontó el stock del pedido) y avisa a las vistas
+   * con CATALOGO_ACTUALIZADO para que repinten las existencias. No se espera: no debe retrasar el aviso
+   * de "visita enviada", y si falla (sin señal) la app sigue con el catálogo guardado.
+   */
+  function refrescarCatalogos() {
+    if (!raiz.Catalogos || raiz.navigator.onLine === false) { return Promise.resolve(); }
+    return raiz.Catalogos.cargar()
+      .then(function () { raiz.App.emitir('CATALOGO_ACTUALIZADO', { tipo: 'CATALOGO_ACTUALIZADO' }); })
+      .catch(function (error) {
+        console.warn('[SYNC] Catálogo sin actualizar tras enviar la visita:', error.message);
+      });
+  }
+
   /** Traduce el estado de SyncCore al resultado que entiende la vista de visita. */
   function resultadoParaLaVista(resultado) {
     if (resultado.estado === ESTADOS.SINCRONIZADO) {
@@ -125,6 +139,9 @@
       .then(function (resultado) {
         if (resultado.estado === ESTADOS.PENDIENTE) {
           registrarSync(); // no se espera: guardar la visita ya terminó
+        }
+        if (resultado.estado === ESTADOS.SINCRONIZADO && visita.pedido) {
+          refrescarCatalogos(); // el servidor ya descontó el stock
         }
         return resultadoParaLaVista(resultado);
       });
@@ -193,6 +210,7 @@
   function alTerminarSync(datos) {
     raiz.App.refrescarPendientes();
     if (datos.sincronizadas > 0) {
+      refrescarCatalogos(); // las visitas enviadas descontaron stock en el servidor
       raiz.UI.toast(datos.sincronizadas === 1 ? 'Visita enviada.' : datos.sincronizadas + ' visitas enviadas.', 'ok');
     }
     if (datos.errores > 0) {
