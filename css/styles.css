@@ -252,7 +252,7 @@ img { max-width: 100%; }
 /* ===================== Toasts ===================== */
 .toasts {
   position: fixed; left: 50%; transform: translateX(-50%);
-  bottom: calc(var(--alto-nav) + 12px + env(safe-area-inset-bottom));
+  top: calc(var(--alto-barra) + 8px); /* arriba: abajo taparían los botones Regresar / Continuar */
   z-index: 50; display: flex; flex-direction: column; gap: 8px;
   width: min(92vw, 420px);
   pointer-events: none;
@@ -282,17 +282,28 @@ img { max-width: 100%; }
 .modal-acciones { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
 
 /* ===================== Asistente de visita (Integrante 4) ===================== */
-/* Lista de pasos (progreso del asistente) */
-.progreso-pasos {
-  display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 12px; list-style: none;
+/* Barra de progreso del asistente: una sola pantalla por paso */
+.wizard-progreso { margin-bottom: 12px; }
+.wizard-progreso-texto { margin: 0; font-weight: 700; color: var(--rosa-oscuro); }
+.wizard-progreso .barra-progreso { height: 10px; }
+.wizard-progreso .barra-progreso-relleno { background: var(--rosa); }
+.wizard-puntos {
+  display: flex; justify-content: space-between; padding: 0; margin: 0; list-style: none;
 }
-.progreso-pasos .paso {
-  flex: 1 1 110px; min-width: 90px; padding: 8px 10px; border-radius: 10px;
-  background: var(--superficie); border: 1px solid var(--borde);
-  font-size: 0.9rem; text-align: center;
+.punto-paso {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 0.8rem; font-weight: 700; background: var(--superficie);
+  border: 2px solid var(--borde); color: var(--texto-suave);
 }
-.progreso-pasos .paso-ok { background: var(--verde-claro); border-color: var(--verde); color: var(--verde); font-weight: 600; }
-.progreso-pasos .paso-pendiente { color: var(--texto-suave); }
+.punto-paso.paso-ok { background: var(--verde); border-color: var(--verde); color: #fff; }
+.punto-paso.paso-actual { border-color: var(--rosa); color: var(--rosa-oscuro); }
+
+/* Botones Regresar / Continuar */
+/* Al final de la pantalla, en el flujo normal: no flota encima del contenido */
+.wizard-nav { margin-top: 16px; }
+.wizard-nav .acciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 0; }
+.wizard-pista { margin: 0 0 8px; font-size: 0.9rem; color: var(--texto-suave); }
+.wizard-pista:empty, #vis-salida:empty { display: none; }
 
 /* Campos y grupos */
 .campo {
@@ -300,7 +311,7 @@ img { max-width: 100%; }
   font: inherit; background: var(--superficie); color: var(--texto);
 }
 .campo:focus { outline: 3px solid var(--amarillo); outline-offset: 2px; }
-.campo-cantidad { width: 72px; text-align: center; }
+.campo-cantidad { width: 64px; text-align: center; padding: 8px 4px; }
 .campo-grupo { margin-top: 10px; }
 .etiqueta { display: block; margin-top: 8px; font-size: 0.9rem; font-weight: 600; color: var(--texto); }
 
@@ -319,10 +330,26 @@ img { max-width: 100%; }
 .opcion-inactiva { opacity: 0.55; cursor: not-allowed; }
 
 .producto-opcion {
-  display: flex; gap: 10px; align-items: center; justify-content: space-between;
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
   padding: 10px 12px; border: 1px solid var(--borde); border-radius: 10px; background: var(--superficie);
 }
 .producto-opcion small { display: block; color: var(--texto-suave); font-size: 0.82rem; }
+.producto-seleccionado { border-color: var(--rosa); background: var(--rosa-claro); }
+.producto-imagen {
+  width: 56px; height: 56px; flex: none; border-radius: 10px; object-fit: cover; background: var(--amarillo-claro);
+}
+.producto-info { flex: 1 1 150px; min-width: 0; }
+.producto-detalle { color: var(--rosa-oscuro) !important; font-weight: 600; }
+
+/* Controles + y - de cantidad */
+.selector-cantidad { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.boton-cantidad {
+  width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--rosa);
+  background: var(--superficie); color: var(--rosa-oscuro);
+  font-size: 1.6rem; font-weight: 700; line-height: 1; cursor: pointer;
+}
+.boton-cantidad:hover:not(:disabled) { background: var(--rosa-claro); }
+.boton-cantidad:disabled { opacity: 0.35; cursor: not-allowed; }
 
 /* Tabla de partidas */
 .tabla-contenedor { overflow-x: auto; margin-top: 10px; }
@@ -441,3 +468,26 @@ img { max-width: 100%; }
   /* En laptop la navegación se centra y no ocupa todo el ancho */
   .navegacion { left: 50%; right: auto; transform: translateX(-50%); width: 720px; border-radius: 16px 16px 0 0; }
 }
+
+/* ===================== Ticket del resumen final (paso 5 de la visita) ===================== */
+.ticket {
+  background: var(--superficie); border: 2px dashed var(--borde); border-radius: 10px;
+  padding: 14px; margin: 10px 0; display: grid; gap: 12px;
+}
+.ticket-encabezado { text-align: center; border-bottom: 2px dashed var(--borde); padding-bottom: 10px; }
+.ticket-encabezado strong { display: block; font-size: 1.15rem; color: var(--rosa-oscuro); }
+.ticket-encabezado small { color: var(--texto-suave); }
+.ticket-datos { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; }
+.ticket-datos dt { color: var(--texto-suave); }
+.ticket-datos dd { margin: 0; font-weight: 600; text-align: right; }
+.ticket-tabla { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.ticket-tabla th { color: var(--texto-suave); font-weight: 600; text-align: left; padding: 6px 4px; border-bottom: 2px solid var(--borde); }
+.ticket-tabla td { padding: 6px 4px; border-bottom: 1px dashed var(--borde); }
+.ticket-tabla .numero { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ticket-sin-pedido { margin: 0; text-align: center; color: var(--texto-suave); }
+.ticket-total {
+  display: flex; justify-content: space-between; align-items: baseline;
+  border-top: 2px dashed var(--borde); padding-top: 10px; font-size: 1.2rem;
+}
+.ticket-total strong { color: var(--rosa-oscuro); font-size: 1.4rem; }
+.ticket-pago { margin: 0; text-align: right; color: var(--texto-suave); }
