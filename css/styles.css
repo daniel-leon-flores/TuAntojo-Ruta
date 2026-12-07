@@ -399,6 +399,13 @@ img { max-width: 100%; }
 .mant div { display: grid; gap: 2px; }
 .mant small { color: var(--texto-suave); font-size: 0.85rem; }
 
+/* Foto del exhibidor en el detalle de una visita (js/vistas/bitacora.js) */
+.bit-foto { margin-top: 10px; }
+.bit-foto-imagen {
+  display: block; width: 100%; max-width: 480px; margin-top: 8px;
+  border-radius: 12px; border: 2px solid var(--rosa-claro);
+}
+
 /* ===================== Iconos SVG (js/iconos.js) ===================== */
 /* Los iconos usan currentColor: heredan el color del texto que los rodea. */
 .icono-svg { display: inline-block; vertical-align: -0.2em; flex-shrink: 0; }
