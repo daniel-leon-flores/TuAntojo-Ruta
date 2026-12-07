@@ -175,17 +175,6 @@ img { max-width: 100%; }
 .opcion-rol strong { display: block; font-size: 1.1rem; }
 .opcion-rol small { color: var(--texto-suave); }
 
-/* Accesos rápidos */
-.acceso {
-  display: flex; align-items: center; gap: 12px;
-  padding: 14px 16px; min-height: 64px;
-  border-radius: var(--radio); background: var(--superficie);
-  border: 1px solid var(--borde); box-shadow: var(--sombra);
-  color: var(--texto); text-decoration: none; font-weight: 700;
-}
-.acceso .icono { font-size: 1.6rem; }
-.acceso small { display: block; font-weight: 400; color: var(--texto-suave); }
-
 /* ===================== Listas de datos, tablas y progreso ===================== */
 .lista-datos { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; }
 .lista-datos dt { color: var(--texto-suave); }
@@ -417,7 +406,6 @@ img { max-width: 100%; }
 @keyframes girar { to { transform: rotate(360deg); } }
 [data-icono] { display: inline-flex; align-items: center; }
 .opcion-rol .icono-rol { color: var(--rosa); }
-.acceso .icono { color: var(--rosa); display: inline-flex; }
 .navegacion a .icono { display: inline-flex; }
 .chip .icono-svg { vertical-align: middle; }
 .alerta .icono-svg, .vista-subtitulo .icono-svg { margin-right: 4px; }

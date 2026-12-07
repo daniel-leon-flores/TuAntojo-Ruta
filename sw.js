@@ -17,7 +17,7 @@
  * │ vistas, íconos, manifest)    │ install)                      │                       │
  * │ GET /api/establecimientos    │ Cache First + TTL 24 h        │ ta-catalogos-v1       │
  * │ GET /api/productos           │ Cache First + TTL 12 h        │ ta-catalogos-v1       │
- * │ img/productos/*              │ Cache First + TTL + FIFO 30   │ ta-imagenes-v1        │
+ * │ GET /api/imagenes/:sku       │ Cache First + TTL + FIFO 30   │ ta-imagenes-v1        │
  * │ GET /api/visitas, consolidado│ Network First con timeout     │ ta-historial-v1       │
  * │ POST y todo lo que no es GET │ NO se intercepta              │ —                     │
  * └──────────────────────────────┴───────────────────────────────┴───────────────────────┘
@@ -66,6 +66,7 @@ const ARCHIVOS_APP_SHELL = [
   './js/sync-core.js',
   './js/catalogos.js',
   './js/reglas-negocio.js',
+  './js/historial-servidor.js',
   // Fase 4 (Integrante 3): sincronización en la página, GPS, cámara y tarjeta de pre-permiso.
   './js/sync-cliente.js',
   './js/geo-helper.js',
@@ -92,7 +93,6 @@ const ARCHIVOS_APP_SHELL = [
 // URLs absolutas calculadas a partir de la ubicación del SW (nunca escritas a mano con "/").
 const URL_INDEX = new URL('./index.html', self.location).href;
 const URL_PLACEHOLDER = new URL('./img/placeholder-producto.svg', self.location).href;
-const RUTA_IMAGENES_PRODUCTOS = new URL('./img/productos/', self.location).pathname;
 const ORIGEN_API = (function () {
   try { return new URL(CONFIG.API_BASE).origin; } catch (e) { return null; }
 })();
@@ -161,6 +161,9 @@ self.addEventListener('fetch', function (event) {
       event.respondWith(cacheFirstConTTL(solicitud, CONFIG.TTL_ESTABLECIMIENTOS_MS, 'establecimientos'));
     } else if (/\/api\/productos$/.test(url.pathname)) {
       event.respondWith(cacheFirstConTTL(solicitud, CONFIG.TTL_PRODUCTOS_MS, 'productos'));
+    } else if (/\/api\/imagenes\//.test(url.pathname)) {
+      // Las imágenes de productos viven en PostgreSQL y las sirve el backend (GET /api/imagenes/:sku).
+      event.respondWith(cacheFirstImagen(event));
     } else if (/\/api\/(visitas|consolidado)/.test(url.pathname)) {
       event.respondWith(networkFirst(solicitud));
     }
@@ -168,13 +171,9 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
-  // 3) Archivos de nuestro propio sitio.
+  // 3) Archivos de nuestro propio sitio (App Shell).
   if (url.origin === self.location.origin) {
-    if (url.pathname.indexOf(RUTA_IMAGENES_PRODUCTOS) === 0) {
-      event.respondWith(cacheFirstImagen(event));
-    } else {
-      event.respondWith(cacheFirstShell(solicitud));
-    }
+    event.respondWith(cacheFirstShell(solicitud));
   }
   // 4) Otros orígenes: no se interceptan.
 });
@@ -304,7 +303,9 @@ function cacheFirstImagen(event) {
       if (copia && !haExpirado(copia, CONFIG.TTL_IMAGENES_MS)) {
         return copia;
       }
-      return fetch(solicitud)
+      // DEFENSA: un <img> pide la imagen en modo "no-cors" y la respuesta sería OPACA (no se puede leer ni
+      // guardar con TTL). Se vuelve a pedir en modo "cors": el backend responde con Access-Control-Allow-Origin.
+      return fetch(new Request(solicitud.url, { mode: 'cors' }))
         .then(function (respuesta) {
           if (!respuesta.ok) { return copia || imagenPlaceholder(); }
           return guardarConMarcaDeTiempo(cache, solicitud, respuesta).then(function (r) {

@@ -19,7 +19,7 @@ Teléfono / laptop (GitHub Pages, HTTPS)
   sw.js              Cache API (TTL, FIFO), evento sync, postMessage
         │  fetch (CORS, HTTPS)
         ▼
-  backend/server.js  Node nativo sin dependencias · JSON en disco · idempotente por idVisita
+  backend/server.js  Node nativo + paquete pg · PostgreSQL · idempotente por idVisita
 ```
 
 ### IndexedDB (base `tuantojo-ruta`, versión 1)
@@ -45,7 +45,7 @@ Teléfono / laptop (GitHub Pages, HTTPS)
 | App Shell (HTML, CSS, JS, íconos, manifest) | Cache First con precaché en `install` | `ta-shell-v{APP_VERSION}` | Las navegaciones devuelven `index.html` |
 | `GET /api/establecimientos` | Cache First con TTL 24 h | `ta-catalogos-v1` | Cabecera `x-sw-timestamp` |
 | `GET /api/productos` | Cache First con TTL 12 h | `ta-catalogos-v1` | Igual |
-| `img/productos/*` | Cache First con TTL 12 h y FIFO de 30 | `ta-imagenes-v1` | Sin red ni copia: imagen genérica |
+| `GET /api/imagenes/:sku` | Cache First con TTL 12 h y FIFO de 30 | `ta-imagenes-v1` | Sin red ni copia: imagen genérica |
 | `GET /api/visitas*` | Network First con tiempo límite | `ta-historial-v1` | Sin red: última copia o lista vacía |
 | `POST` y cualquier no-GET | No se intercepta | — | Nunca se cachea un POST |
 
@@ -116,11 +116,11 @@ Mensajes página ↔ Service Worker: `SKIP_WAITING`, `OBTENER_VERSION`, `ESTADO_
 
 ## Correr en local
 
-Requiere Node 18 o superior (sin `npm install`: no hay dependencias).
+Requiere Node 20.12 o superior. El frontend no tiene dependencias; el backend necesita `npm install` (solo instala `pg`) y un PostgreSQL: copia `backend/.env.example` a `backend/.env` y pon tu `DATABASE_URL` (ver `backend/README.md`).
 
 ```bash
 # Terminal 1 – backend REST
-node backend/server.js                 # → http://localhost:3000/api/salud
+cd backend && npm install && npm start   # → http://localhost:3000/api/salud
 
 # Terminal 2 – frontend simulando el subdirectorio de GitHub Pages
 node tools/servidor-estatico.js        # → http://localhost:5050/tuantojo-ruta/
@@ -134,7 +134,6 @@ node tools/servidor-estatico.js        # → http://localhost:5050/tuantojo-ruta
 | `node tools/verificar-restricciones.js --autotest` | Demuestra que el verificador sí detecta violaciones |
 | `node tools/verificar-rutas.js` | Falla si una ruta del precaché/HTML/manifest no existe o si falta un archivo en el precaché |
 | `node tools/generar-iconos.js` | Regenera íconos y capturas PNG del manifest |
-| `node tools/generar-imagenes-productos.js` | Regenera las imágenes SVG de productos desde `backend/data/seed.json` |
 
 ## Módulos por integrante
 
