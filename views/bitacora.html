@@ -1,53 +1,29 @@
 <!-- Vista: Bitácora · Integrante 2 · controlador: js/vistas/bitacora.js -->
 <section class="vista" data-vista="bitacora">
-  <h1>Bitácora de visitas</h1>
-  <p class="vista-subtitulo">Visitas cerradas en este dispositivo y su estado de sincronización.</p>
+  <h1>Mis visitas</h1>
 
   <div class="tarjeta tarjeta-destacada">
-    <h2>Resumen y acciones</h2>
     <p class="acciones">
-      <span id="bit-num-pendientes" class="chip chip-aviso">0 pendiente(s)</span>
-      <span id="bit-num-sincronizadas" class="chip chip-ok">0 sincronizada(s)</span>
-      <span id="bit-num-errores" class="chip chip-error">0 con error</span>
+      <span id="bit-num-pendientes" class="chip chip-aviso">0 por enviar</span>
+      <span id="bit-num-sincronizadas" class="chip chip-ok">0 enviadas</span>
+      <span id="bit-num-errores" class="chip chip-error">0 con problema</span>
     </p>
     <div class="acciones">
-      <button id="bit-btn-actualizar" class="boton boton-secundario" type="button">↻ Actualizar</button>
-      <button id="bit-btn-sincronizar" class="boton boton-primario" type="button">⇅ Sincronizar ahora</button>
-      <button id="bit-btn-purgar" class="boton boton-peligro" type="button">🧹 Purgar Historial Sincronizado</button>
+      <button id="bit-btn-sincronizar" class="boton boton-primario" type="button"><span data-icono="subir"></span> Enviar ahora</button>
+      <button id="bit-btn-purgar" class="boton boton-peligro" type="button"><span data-icono="eliminar"></span> Borrar historial enviado</button>
     </div>
   </div>
 
   <div class="tarjeta">
-    <h2>Visitas registradas</h2>
     <p>
-      <label for="bit-filtro">Filtrar por estado:</label>
+      <label for="bit-filtro">Mostrar:</label>
       <select id="bit-filtro">
         <option value="todos">Todas</option>
-        <option value="pendiente">Pendientes</option>
-        <option value="sincronizado">Sincronizadas</option>
-        <option value="error">Con error</option>
+        <option value="pendiente">Por enviar</option>
+        <option value="sincronizado">Enviadas</option>
+        <option value="error">Con problema</option>
       </select>
     </p>
     <div id="bit-lista" class="rejilla" role="status" aria-live="polite">Cargando…</div>
   </div>
-
-  <!-- Panel temporal de pruebas del Entregable 5 (Fase 2). Se puede borrar en la Fase 6. -->
-  <details id="bit-diagnostico" class="tarjeta">
-    <summary>🛠️ Panel Diagnóstico (Fase 2 · solo para pruebas)</summary>
-    <p class="vista-subtitulo">
-      Permite crear una visita de ejemplo SIN enviarla al servidor y contar los registros de los
-      tres stores. Úsalo para verificar en DevTools → Application → IndexedDB → <code>tuantojo-ruta</code>.
-    </p>
-    <div class="acciones">
-      <button id="bit-btn-ejemplo" class="boton boton-secundario" type="button">➕ Crear visita de ejemplo</button>
-      <button id="bit-btn-conteos" class="boton boton-secundario" type="button">↻ Actualizar conteos</button>
-    </div>
-    <pre id="bit-salida">Sin acciones aún.</pre>
-    <div class="tabla-contenedor">
-      <table class="tabla">
-        <thead><tr><th>Store de IndexedDB</th><th class="numero">Registros</th></tr></thead>
-        <tbody id="bit-stores"><tr><td colspan="2">Calculando…</td></tr></tbody>
-      </table>
-    </div>
-  </details>
 </section>

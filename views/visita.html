@@ -1,16 +1,152 @@
-<!-- Vista: Asistente de visita · Integrantes 4 (pasos 1, 3, 5) y 3 (pasos 2, 4) · controlador: js/vistas/visita.js -->
+<!-- Vista: Asistente de visita · Integrantes 4 (pasos 1, 3, 5) y 3 (pasos 2 y 4) · controlador: js/vistas/visita.js -->
 <section class="vista" data-vista="visita">
   <h1>Nueva visita</h1>
-  <p class="vista-subtitulo">Asistente en 5 pasos para registrar la visita a una tienda.</p>
 
-  <div class="tarjeta tarjeta-construccion">
-    <h2>🚧 En construcción</h2>
-    <ul>
-      <li><strong>Paso 1 · Tienda</strong> — buscador, tiendas inactivas marcadas (Fase 3 · Integrante 4)</li>
-      <li><strong>Paso 2 · Evidencia de presencia</strong> — pre-permiso GPS, geocerca o Plan B (Fase 4 · Integrante 3)</li>
-      <li><strong>Paso 3 · Pedido</strong> — mayoreo automático, total en vivo, crédito (Fase 3 · Integrante 4)</li>
-      <li><strong>Paso 4 · Anaquel</strong> — estado del exhibidor, foto con pre-permiso (Fase 4 · Integrante 3)</li>
-      <li><strong>Paso 5 · Resumen</strong> — checklist RN-01…RN-06 y “Cerrar visita” (Fase 3 · Integrante 4)</li>
-    </ul>
-  </div>
+  <!-- Indicador de progreso de los 5 pasos (lo rellena js/vistas/visita.js) -->
+  <ol id="vis-progreso" class="progreso-pasos" aria-label="Pasos de la visita"></ol>
+
+  <!-- ============ Paso 1 · Tienda (Integrante 4) ============ -->
+  <section id="vis-paso-tienda" class="tarjeta" aria-labelledby="vis-titulo-tienda">
+    <h2 id="vis-titulo-tienda">Paso 1 · Tienda</h2>
+    <p>Elige la tienda que estás visitando.</p>
+    <label for="vis-buscador" class="etiqueta">Buscar tienda</label>
+    <input id="vis-buscador" class="campo" type="search" placeholder="Nombre, dueño o código (ej. T001)" autocomplete="off">
+    <ul id="vis-lista-tiendas" class="lista-opciones" aria-live="polite"></ul>
+    <div id="vis-tienda-detalle" class="alerta alerta-info" hidden></div>
+  </section>
+
+  <!-- ============ Paso 2 · Evidencia de presencia (Integrante 3: GPS con pre-permiso y Plan B) ============ -->
+  <section id="vis-paso-gps" class="tarjeta" aria-labelledby="vis-titulo-gps">
+    <h2 id="vis-titulo-gps">Paso 2 · Confirmar que estás en la tienda</h2>
+
+    <!-- Tarjeta de Pre-Permiso (js/vistas/pre-permiso.js): explica antes de que el navegador pida el permiso -->
+    <div id="vis-gps-prepermiso" hidden></div>
+
+    <!-- Mensaje mientras se lee el GPS -->
+    <p id="vis-gps-estado" class="alerta alerta-info" role="status" aria-live="polite" hidden></p>
+
+    <dl id="vis-resumen-gps" class="lista-datos" hidden></dl>
+
+    <div id="vis-fuera-rango" class="campo-grupo" hidden>
+      <label for="vis-motivo" class="etiqueta">¿Por qué atiendes lejos de la tienda?</label>
+      <textarea id="vis-motivo" class="campo" rows="2" placeholder="Escribe el motivo (al menos 10 letras)"></textarea>
+    </div>
+
+    <div id="vis-plan-b" class="campo-grupo" hidden>
+      <p id="vis-plan-b-explicacion" class="alerta alerta-aviso">No pudimos comprobar dónde estás. Escribe el código que aparece en el letrero de la tienda.</p>
+      <label for="vis-plan-codigo" class="etiqueta">Código de la tienda</label>
+      <input id="vis-plan-codigo" class="campo" type="text" placeholder="Ej. T001" autocomplete="off">
+      <label for="vis-plan-justificacion" class="etiqueta">¿Por qué no se pudo usar la ubicación?</label>
+      <select id="vis-plan-justificacion" class="campo">
+        <option value="permiso_denegado">No di permiso de ubicación</option>
+        <option value="sin_senal_gps">No hay señal de ubicación</option>
+        <option value="tiempo_agotado">Tardó demasiado en encontrarme</option>
+        <option value="precision_insuficiente">La ubicación no es lo bastante exacta</option>
+        <option value="dispositivo_sin_gps">Mi teléfono no tiene ubicación</option>
+      </select>
+    </div>
+
+    <div class="acciones">
+      <button id="vis-btn-gps-reintentar" type="button" class="boton boton-secundario" hidden>
+        <span data-icono="gps"></span> Probar con mi ubicación otra vez
+      </button>
+    </div>
+  </section>
+
+  <!-- ============ Paso 3 · Pedido (Integrante 4) ============ -->
+  <section id="vis-paso-pedido" class="tarjeta" aria-labelledby="vis-titulo-pedido">
+    <h2 id="vis-titulo-pedido">Paso 3 · Pedido</h2>
+
+    <label for="vis-buscador-producto" class="etiqueta">Buscar producto</label>
+    <input id="vis-buscador-producto" class="campo" type="search" placeholder="Nombre, código o tipo de dulce" autocomplete="off">
+    <ul id="vis-lista-productos" class="lista-productos" aria-live="polite"></ul>
+
+    <h3>Productos del pedido</h3>
+    <div id="vis-partidas" class="tabla-contenedor" aria-live="polite"></div>
+
+    <div class="pedido-resumen">
+      <div>
+        <span class="etiqueta">Total</span>
+        <strong id="vis-total" class="total-precio">$0.00</strong>
+      </div>
+      <div>
+        <span class="etiqueta">Forma de pago</span>
+        <div class="acciones">
+          <label><input type="radio" name="vis-metodo" value="contado" checked> De contado</label>
+          <label><input type="radio" name="vis-metodo" value="credito"> A crédito</label>
+        </div>
+        <p id="vis-credito-aviso" class="alerta alerta-aviso" hidden></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Paso 4 · Anaquel (Integrante 3: cámara con pre-permiso, RN-05 y RN-06) ============ -->
+  <section id="vis-paso-anaquel" class="tarjeta" aria-labelledby="vis-titulo-anaquel">
+    <h2 id="vis-titulo-anaquel">Paso 4 · Exhibidor</h2>
+    <label for="vis-estado-exhibidor" class="etiqueta">¿Cómo está el exhibidor?</label>
+    <select id="vis-estado-exhibidor" class="campo">
+      <option value="">Elige una opción…</option>
+      <option value="optimo">En buen estado</option>
+      <option value="parcial">Con pocos productos</option>
+      <option value="vacio">Vacío (hay que tomar foto)</option>
+      <option value="invadido">Con productos de otra marca (hay que tomar foto)</option>
+    </select>
+
+    <label for="vis-comentarios" class="etiqueta">Comentarios</label>
+    <textarea id="vis-comentarios" class="campo" rows="2" placeholder="Algo que quieras anotar"></textarea>
+
+    <label><input id="vis-mantenimiento" type="checkbox"> El exhibidor necesita arreglo</label>
+
+    <h3 class="subtitulo-foto">Foto del exhibidor</h3>
+
+    <!-- Tarjeta de Pre-Permiso de la cámara (el mismo componente que usa el GPS) -->
+    <div id="vis-foto-prepermiso" hidden></div>
+
+    <!-- Cámara en vivo: playsinline evita que iOS abra el video a pantalla completa; muted permite el autoplay -->
+    <div id="vis-camara" class="camara" hidden>
+      <video id="vis-video" class="camara-video" autoplay playsinline muted></video>
+      <div class="acciones">
+        <button id="vis-btn-capturar" type="button" class="boton boton-primario">
+          <span data-icono="camara"></span> Tomar foto
+        </button>
+        <button id="vis-btn-girar" type="button" class="boton boton-secundario">
+          <span data-icono="girar-camara"></span> Girar cámara
+        </button>
+        <button id="vis-btn-cerrar-camara" type="button" class="boton boton-secundario">
+          <span data-icono="cerrar"></span> Cerrar cámara
+        </button>
+      </div>
+    </div>
+
+    <figure id="vis-foto-figura" class="foto-vista" hidden>
+      <img id="vis-foto-imagen" alt="Foto del exhibidor">
+    </figure>
+
+    <div class="acciones">
+      <button id="vis-btn-foto" type="button" class="boton boton-secundario">
+        <span data-icono="camara"></span> Tomar foto
+      </button>
+      <!-- Respaldo si no hay cámara en vivo: la app de cámara del sistema; pasa por el mismo canvas (RN-06) -->
+      <button id="vis-btn-archivo" type="button" class="boton boton-secundario">
+        <span data-icono="imagen"></span> Elegir de mis fotos
+      </button>
+      <input id="vis-input-foto" class="solo-lectores" type="file" accept="image/*" capture="environment" tabindex="-1">
+      <button id="vis-btn-sin-foto" type="button" class="boton boton-secundario">
+        <span data-icono="eliminar"></span> Quitar foto
+      </button>
+    </div>
+    <p id="vis-foto-estado" class="vista-subtitulo" role="status" aria-live="polite">Sin foto.</p>
+  </section>
+
+  <!-- ============ Paso 5 · Resumen y cierre (Integrante 4) ============ -->
+  <section id="vis-paso-resumen" class="tarjeta" aria-labelledby="vis-titulo-resumen">
+    <h2 id="vis-titulo-resumen">Paso 5 · Cerrar la visita</h2>
+    <ul id="vis-checklist" class="checklist-rn" aria-label="Lo que falta para cerrar la visita"></ul>
+    <div id="vis-errores" class="alerta alerta-error" hidden></div>
+    <div class="acciones">
+      <button id="vis-btn-cerrar" type="button" class="boton boton-primario" disabled>Cerrar visita</button>
+      <button id="vis-btn-reiniciar" type="button" class="boton boton-secundario">Empezar de nuevo</button>
+    </div>
+    <p id="vis-salida" class="vista-subtitulo" role="status" aria-live="polite"></p>
+  </section>
 </section>

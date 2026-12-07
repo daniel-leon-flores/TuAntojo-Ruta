@@ -1,16 +1,47 @@
 <!-- Vista: Panel de supervisión · Integrante 4 · controlador: js/vistas/supervisor.js -->
 <section class="vista" data-vista="supervisor">
-  <h1>Panel del día</h1>
-  <p class="vista-subtitulo">Indicadores operativos y consolidado de pedidos para almacén.</p>
+  <h1>Resumen del día</h1>
 
-  <div class="tarjeta tarjeta-construccion">
-    <h2>🚧 En construcción (Fase 3 · Integrante 4)</h2>
-    <ul>
-      <li>Visitas completadas · en sitio / fuera de rango / manual</li>
-      <li>Monto vendido · contado vs. crédito</li>
-      <li>Estados de exhibidor y exhibidores que requieren mantenimiento (con foto)</li>
-      <li>Pendientes de sincronizar</li>
-      <li>Consolidado por SKU para almacén · fuente de datos (local / servidor) y hora</li>
-    </ul>
+  <div class="tarjeta">
+    <div class="acciones">
+      <label for="sup-fecha" class="etiqueta">Día</label>
+      <input id="sup-fecha" type="date" class="campo">
+    </div>
+    <p id="sup-fuente" class="vista-subtitulo"></p>
   </div>
+
+  <!-- Números principales -->
+  <div class="rejilla rejilla-kpi">
+    <article class="tarjeta kpi">
+      <h3>Visitas realizadas</h3>
+      <strong id="sup-kpi-visitas" class="kpi-num">0</strong>
+      <small id="sup-kpi-pendientes" class="vista-subtitulo"></small>
+    </article>
+    <article class="tarjeta kpi">
+      <h3>Total vendido</h3>
+      <strong id="sup-kpi-monto" class="kpi-num">$0.00</strong>
+      <small id="sup-kpi-pagos" class="vista-subtitulo">—</small>
+    </article>
+    <article class="tarjeta kpi">
+      <h3>Exhibidores por arreglar</h3>
+      <strong id="sup-kpi-mant" class="kpi-num">0</strong>
+    </article>
+  </div>
+
+  <article class="tarjeta">
+    <h2>¿Dónde se hicieron las visitas?</h2>
+    <div id="sup-barras-geocerca" class="grafica-barras" aria-label="Dónde se hicieron las visitas"></div>
+  </article>
+
+  <article class="tarjeta">
+    <h2>Estado de los exhibidores</h2>
+    <div id="sup-barras-exhibidor" class="grafica-barras" aria-label="Estado de los exhibidores"></div>
+    <h3>Exhibidores por arreglar</h3>
+    <ul id="sup-mantenimiento" class="lista-mantenimiento" aria-live="polite"></ul>
+  </article>
+
+  <article class="tarjeta">
+    <h2>Productos que hay que surtir</h2>
+    <div id="sup-consolidado" class="tabla-contenedor" aria-live="polite"></div>
+  </article>
 </section>

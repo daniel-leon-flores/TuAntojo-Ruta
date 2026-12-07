@@ -159,10 +159,22 @@ if (appleIcon && existe(appleIcon) && dimensionesPNG(appleIcon) !== '180x180') {
 // ---------------------------------------------------------------------------
 const archivosFrontend = ['./index.html', './sw.js'].concat(listar('js'), listar('views'))
   .filter(function (r) { return /\.(js|html)$/.test(r); });
+// require('./x.js') es la excepción: Node lo resuelve desde la carpeta del ARCHIVO, no desde la raíz
+// del sitio (ej. js/reglas-negocio.js hace require('./config.js') → js/config.js).
+const PATRON_REQUIRE = /require\(\s*['"](\.\/[^'"]+)['"]\s*\)/g;
+
 archivosFrontend.forEach(function (archivo) {
-  const contenido = sinComentarios(leer(archivo.replace(/^\.\//, '')));
-  (contenido.match(/['"]\.\/[^'"\s]+\.(html|js|css|json|png|svg|jpg)['"]/g) || []).forEach(function (s) {
-    const ruta = s.slice(1, -1);
+  const relativo = archivo.replace(/^\.\//, '');
+  let contenido = sinComentarios(leer(relativo));
+
+  contenido = contenido.replace(PATRON_REQUIRE, function (llamada, ruta) {
+    const rutaDesdeRaiz = path.posix.join(path.posix.dirname(relativo), ruta);
+    if (!existe(rutaDesdeRaiz)) { error(archivo + ': require("' + ruta + '") no existe (' + rutaDesdeRaiz + ')'); }
+    return ''; // ya se revisó: que no la vuelva a revisar el patrón general
+  });
+
+  (contenido.match(/['"]\.\/[^'"\s]+\.(html|js|css|json|png|svg|jpg)['"]/g) || []).forEach(function (cadena) {
+    const ruta = cadena.slice(1, -1);
     if (!existe(ruta)) { error(archivo + ': referencia a "' + ruta + '" que no existe'); }
   });
 });

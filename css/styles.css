@@ -128,6 +128,7 @@ img { max-width: 100%; }
 .boton-instalar { min-height: 36px; padding: 4px 12px; background: var(--amarillo); color: var(--texto); font-size: 0.9rem; }
 
 .boton-cerrar {
+  display: inline-flex; align-items: center; justify-content: center;
   position: absolute; top: 8px; right: 8px;
   width: 40px; height: 40px; border: 0; border-radius: 50%;
   background: transparent; font-size: 1.6rem; line-height: 1; cursor: pointer; color: inherit;
@@ -280,6 +281,148 @@ img { max-width: 100%; }
 }
 .modal-acciones { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
 
+/* ===================== Asistente de visita (Integrante 4) ===================== */
+/* Lista de pasos (progreso del asistente) */
+.progreso-pasos {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 12px; list-style: none;
+}
+.progreso-pasos .paso {
+  flex: 1 1 110px; min-width: 90px; padding: 8px 10px; border-radius: 10px;
+  background: var(--superficie); border: 1px solid var(--borde);
+  font-size: 0.9rem; text-align: center;
+}
+.progreso-pasos .paso-ok { background: var(--verde-claro); border-color: var(--verde); color: var(--verde); font-weight: 600; }
+.progreso-pasos .paso-pendiente { color: var(--texto-suave); }
+
+/* Campos y grupos */
+.campo {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--borde); border-radius: 10px;
+  font: inherit; background: var(--superficie); color: var(--texto);
+}
+.campo:focus { outline: 3px solid var(--amarillo); outline-offset: 2px; }
+.campo-cantidad { width: 72px; text-align: center; }
+.campo-grupo { margin-top: 10px; }
+.etiqueta { display: block; margin-top: 8px; font-size: 0.9rem; font-weight: 600; color: var(--texto); }
+
+/* Opciones y listas */
+.lista-opciones, .lista-productos, .lista-mantenimiento {
+  padding: 0; margin: 10px 0; list-style: none; display: grid; gap: 8px;
+}
+.opcion-tienda {
+  width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--borde);
+  border-radius: 10px; background: var(--superficie); color: var(--texto); cursor: pointer;
+  display: grid; gap: 2px;
+}
+.opcion-tienda small { color: var(--texto-suave); font-size: 0.85rem; }
+.opcion-tienda:hover { border-color: var(--rosa); background: var(--rosa-claro); }
+.opcion-activa { border-color: var(--rosa) !important; background: var(--rosa-claro) !important; }
+.opcion-inactiva { opacity: 0.55; cursor: not-allowed; }
+
+.producto-opcion {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between;
+  padding: 10px 12px; border: 1px solid var(--borde); border-radius: 10px; background: var(--superficie);
+}
+.producto-opcion small { display: block; color: var(--texto-suave); font-size: 0.82rem; }
+
+/* Tabla de partidas */
+.tabla-contenedor { overflow-x: auto; margin-top: 10px; }
+.tabla {
+  width: 100%; border-collapse: collapse; background: var(--superficie); border-radius: var(--radio);
+  overflow: hidden; font-size: 0.95rem;
+}
+.tabla th, .tabla td { padding: 10px 12px; border-bottom: 1px solid var(--borde); text-align: left; }
+.tabla th { background: var(--amarillo-claro); color: var(--texto); font-weight: 600; }
+.tabla td.numero, .tabla th.numero { text-align: right; font-variant-numeric: tabular-nums; }
+.tabla tfoot th { background: var(--rosa-claro); }
+
+.pedido-resumen {
+  display: grid; gap: 14px; grid-template-columns: 1fr; margin-top: 14px;
+  padding-top: 12px; border-top: 1px dashed var(--borde);
+}
+.total-precio { display: block; font-size: 1.6rem; color: var(--rosa-oscuro); }
+
+/* Checklist RN */
+.checklist-rn { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 6px; }
+.checklist-rn li { padding: 8px 10px; border-radius: 8px; background: var(--superficie); border: 1px solid var(--borde); }
+.checklist-rn .paso-ok { border-color: var(--verde); background: var(--verde-claro); color: var(--verde); }
+.checklist-rn .paso-error { border-color: var(--rojo); background: var(--rojo-claro); color: var(--rojo); }
+.checklist-rn ul { margin: 4px 0 0 20px; color: var(--texto); font-size: 0.9rem; }
+
+/* ===================== Panel de supervisión ===================== */
+.rejilla-kpi { grid-template-columns: 1fr; display: grid; gap: 12px; margin: 14px 0; }
+.kpi { text-align: center; }
+.kpi .kpi-num {
+  display: block; font-size: 2rem; color: var(--rosa-oscuro); font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.grafica-barras { display: grid; gap: 10px; margin-top: 10px; }
+.grafica-barras .barra {
+  display: grid; grid-template-columns: 140px 1fr 110px; align-items: center; gap: 10px;
+}
+.grafica-barras .barra-etiqueta { color: var(--texto); font-weight: 600; font-size: 0.95rem; }
+.grafica-barras .barra-pista {
+  position: relative; height: 14px; background: var(--rosa-claro); border-radius: 7px; overflow: hidden;
+}
+.grafica-barras .barra-relleno {
+  display: block; height: 100%; background: linear-gradient(90deg, var(--rosa), var(--amarillo));
+  border-radius: 7px;
+}
+.grafica-barras .barra-valor { text-align: right; color: var(--texto-suave); font-variant-numeric: tabular-nums; }
+
+.lista-mantenimiento li.mant {
+  display: flex; gap: 12px; align-items: center; margin: 6px 0;
+}
+.mant .mant-chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 42px; height: 42px; border-radius: 10px; background: var(--amarillo-claro);
+  font-size: 1.2rem;
+}
+.mant .mant-sin-foto { background: var(--rojo-claro); color: var(--rojo); }
+.mant .mant-miniatura { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; flex-shrink: 0; }
+.mant div { display: grid; gap: 2px; }
+.mant small { color: var(--texto-suave); font-size: 0.85rem; }
+
+/* ===================== Iconos SVG (js/iconos.js) ===================== */
+/* Los iconos usan currentColor: heredan el color del texto que los rodea. */
+.icono-svg { display: inline-block; vertical-align: -0.2em; flex-shrink: 0; }
+.icono-girando { animation: girar 1s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+[data-icono] { display: inline-flex; align-items: center; }
+.opcion-rol .icono-rol { color: var(--rosa); }
+.acceso .icono { color: var(--rosa); display: inline-flex; }
+.navegacion a .icono { display: inline-flex; }
+.chip .icono-svg { vertical-align: middle; }
+.alerta .icono-svg, .vista-subtitulo .icono-svg { margin-right: 4px; }
+
+/* ===================== Tarjeta de Pre-Permiso (Integrante 3) ===================== */
+.pre-permiso {
+  margin: 12px 0; padding: 16px; border-radius: var(--radio);
+  background: var(--rosa-claro); border: 2px solid var(--rosa);
+}
+.pre-permiso-bloqueado { background: var(--amarillo-claro); border-color: var(--amarillo); }
+.pre-permiso-encabezado { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.pre-permiso-encabezado h3 { margin: 0; }
+.pre-permiso-icono {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 48px; height: 48px; border-radius: 50%; background: var(--rosa); color: #fff; flex-shrink: 0;
+}
+.pre-permiso-bloqueado .pre-permiso-icono { background: var(--amarillo); color: var(--texto); }
+.pre-permiso-datos { margin: 0; display: grid; gap: 8px; }
+.pre-permiso-datos dt { font-weight: 700; color: var(--rosa-oscuro); display: flex; align-items: center; gap: 6px; }
+.pre-permiso-datos dd { margin: 0 0 4px; }
+
+/* ===================== Cámara y foto del anaquel (Integrante 3) ===================== */
+.subtitulo-foto { margin-top: 18px; }
+.camara { margin: 12px 0; }
+.camara-video {
+  display: block; width: 100%; max-height: 60vh; background: #000;
+  border-radius: var(--radio); object-fit: cover;
+}
+.foto-vista { margin: 12px 0 0; }
+.foto-vista img { display: block; width: 100%; max-height: 50vh; object-fit: contain; border-radius: var(--radio); background: var(--borde); }
+.estado-gps { display: flex; align-items: center; gap: 8px; }
+
 /* ===================== Movimiento reducido ===================== */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -289,6 +432,8 @@ img { max-width: 100%; }
 @media (min-width: 640px) {
   .selector-rol { grid-template-columns: 1fr 1fr; }
   .rejilla { grid-template-columns: repeat(2, 1fr); }
+  .rejilla-kpi { grid-template-columns: repeat(3, 1fr); }
+  .pedido-resumen { grid-template-columns: 1fr 1fr; align-items: end; }
 }
 
 @media (min-width: 960px) {

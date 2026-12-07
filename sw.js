@@ -1,12 +1,13 @@
 /**
  * Módulo: Service Worker (sw.js)
  * Responsable: Integrante 1 – Cache API (estrategias, TTL, FIFO, versionado)
- *              Integrante 3 – evento `sync` y notificaciones (Fase 4, marcado con TODO)
+ *              Integrante 3 – evento `sync` (Background Sync) y notificaciones a las pestañas
  * Propósito: Hacer que la app funcione SIN RED. Intercepta las peticiones GET y decide, según el
  *            tipo de recurso, si responde desde la caché o desde la red.
  * Requisitos que cubre: 4.B (App Shell Cache First, catálogos con TTL, imágenes con TTL + FIFO 30,
  *                       historial Network First, limpieza de versiones con Promise.all),
- *                       4.C (postMessage SW ↔ página), Restricción 3 (rutas relativas ./)
+ *                       4.C (postMessage SW ↔ página, evento `sync` con la app cerrada),
+ *                       Restricción 3 (rutas relativas ./)
  *
  * RESUMEN DE ESTRATEGIAS (para la defensa)
  * ┌──────────────────────────────┬───────────────────────────────┬───────────────────────┐
@@ -27,12 +28,13 @@
 // Las rutas son relativas a la ubicación de sw.js → funcionan en el subdirectorio de GitHub Pages.
 // Los navegadores comparan byte a byte sw.js Y los scripts importados para detectar una versión
 // nueva, así que basta con subir APP_VERSION en config.js para publicar una actualización.
-importScripts('./js/config.js', './js/utilidades.js');
-// TODO Fase 4 (Integrante 3): importScripts('./js/db-helper.js', './js/sync-core.js');
-//   (y agregarlos también a ARCHIVOS_APP_SHELL)
+// db-helper.js y sync-core.js los usa el evento `sync` (Integrante 3): el Service Worker lee el
+// Outbox de IndexedDB y envía las visitas aunque la app esté cerrada. No usan window ni document.
+importScripts('./js/config.js', './js/utilidades.js', './js/db-helper.js', './js/sync-core.js');
 
 const CONFIG = self.CONFIG;
 const Util = self.Util;
+const SyncCore = self.SyncCore;
 
 // ---------------------------------------------------------------------------
 // Nombres de caché (lista blanca para la limpieza de versiones)
@@ -58,14 +60,23 @@ const ARCHIVOS_APP_SHELL = [
   './js/utilidades.js',
   './js/ui.js',
   './js/instalacion.js',
+  './js/iconos.js',
   // Fase 2 (Integrante 2): se precachean para que la bitácora funcione también sin red.
   './js/db-helper.js',
   './js/sync-core.js',
   './js/catalogos.js',
+  './js/reglas-negocio.js',
+  // Fase 4 (Integrante 3): sincronización en la página, GPS, cámara y tarjeta de pre-permiso.
+  './js/sync-cliente.js',
+  './js/geo-helper.js',
+  './js/camera-helper.js',
+  './js/vistas/pre-permiso.js',
   './js/vistas/bitacora.js',
   './js/app.js',
   './js/vistas/inicio.js',
   './js/vistas/almacenamiento.js',
+  './js/vistas/visita.js',
+  './js/vistas/supervisor.js',
   './views/inicio.html',
   './views/visita.html',
   './views/bitacora.html',
@@ -450,28 +461,44 @@ self.addEventListener('message', function (event) {
       );
       break;
 
-    // TODO Fase 4 (Integrante 3): otros mensajes página → SW si se necesitan.
     default:
       break;
   }
 });
 
 // ===========================================================================
-// Background Sync (Fase 4 – Integrante 3)
+// Background Sync (Integrante 3)
 // ===========================================================================
+// DEFENSA: cuando la página guarda una visita sin red, registra la etiqueta 'sync-visitas'
+// (js/sync-cliente.js → registration.sync.register). El navegador dispara este evento CUANDO
+// VUELVE LA RED, aunque la PWA esté cerrada (Chrome en Android). Aquí no hay página: el SW lee el
+// Outbox de IndexedDB con SyncCore y envía cada visita.
+//
+// Reintentos: si la promesa de event.waitUntil() se RECHAZA, el navegador reintenta más tarde
+// con espera exponencial. Por eso, si quedan visitas pendientes por falta de red, lanzamos un
+// error. En el último intento (event.lastChance) se resuelve: ya no habrá más reintentos y las
+// visitas se enviarán con el fallback de la página (al abrir la app o al volver la red).
 self.addEventListener('sync', function (event) {
   if (event.tag !== CONFIG.SYNC_TAG) { return; }
-  // TODO Fase 4 (Integrante 3):
-  //   event.waitUntil(
-  //     avisarClientes({ tipo: 'SYNC_INICIO' })
-  //       .then(function () { return SyncCore.procesarOutbox(); })
-  //       .then(function (resumen) {
-  //         return avisarClientes(Object.assign({ tipo: 'SYNC_RESULTADO' }, resumen)).then(function () {
-  //           // Si quedan pendientes por falta de red y no es el último intento, se rechaza
-  //           // para que el navegador reintente más tarde (event.lastChance).
-  //           if (resumen.pendientes > 0 && !event.lastChance) { throw new Error('Quedan pendientes'); }
-  //         });
-  //       })
-  //   );
-  console.log('[SW] Evento sync "' + event.tag + '" recibido (se implementa en la Fase 4).');
+  console.log('[SW] Evento sync "' + event.tag + '" (último intento: ' + Boolean(event.lastChance) + ')');
+  event.waitUntil(sincronizarEnSegundoPlano(Boolean(event.lastChance)));
 });
+
+/** Resumen vacío para cuando otro proceso ya estaba sincronizando y esta ejecución se omitió. */
+const RESUMEN_VACIO = { sincronizadas: 0, pendientes: 0, errores: 0 };
+
+function sincronizarEnSegundoPlano(esUltimoIntento) {
+  return avisarClientes({ tipo: 'SYNC_INICIO' })
+    // esperar: true → si la página está sincronizando, el SW espera su turno (candado compartido).
+    .then(function () { return SyncCore.procesarOutboxExclusivo({ esperar: true }); })
+    .then(function (resumen) {
+      const resultado = resumen || RESUMEN_VACIO;
+      return avisarClientes(Object.assign({ tipo: 'SYNC_RESULTADO', origen: 'service-worker' }, resultado))
+        .then(function () { return resultado; });
+    })
+    .then(function (resultado) {
+      if (resultado.pendientes > 0 && !esUltimoIntento) {
+        throw new Error('[SW] Quedan ' + resultado.pendientes + ' visita(s) pendientes: se reintentará.');
+      }
+    });
+}

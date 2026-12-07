@@ -28,11 +28,11 @@
    * (no es seguridad: cualquier rol puede abrir cualquier ruta escribiendo el hash).
    */
   const RUTAS = {
-    inicio:         { archivo: './views/inicio.html',         titulo: 'Inicio',     icono: '🏠', roles: ['preventista', 'supervisor'] },
-    visita:         { archivo: './views/visita.html',         titulo: 'Visita',     icono: '📍', roles: ['preventista'] },
-    bitacora:       { archivo: './views/bitacora.html',       titulo: 'Bitácora',   icono: '📋', roles: ['preventista', 'supervisor'] },
-    supervisor:     { archivo: './views/supervisor.html',     titulo: 'Panel',      icono: '📊', roles: ['supervisor'] },
-    almacenamiento: { archivo: './views/almacenamiento.html', titulo: 'Espacio',    icono: '💾', roles: ['preventista', 'supervisor'] }
+    inicio:         { archivo: './views/inicio.html',         titulo: 'Inicio',     icono: 'inicio', roles: ['preventista', 'supervisor'] },
+    visita:         { archivo: './views/visita.html',         titulo: 'Visita',     icono: 'ubicacion', roles: ['preventista'] },
+    bitacora:       { archivo: './views/bitacora.html',       titulo: 'Visitas',    icono: 'bitacora', roles: ['preventista', 'supervisor'] },
+    supervisor:     { archivo: './views/supervisor.html',     titulo: 'Resumen',    icono: 'panel', roles: ['supervisor'] },
+    almacenamiento: { archivo: './views/almacenamiento.html', titulo: 'Espacio',    icono: 'almacenamiento', roles: ['preventista', 'supervisor'] }
   };
   const RUTA_INICIAL = 'inicio';
 
@@ -106,7 +106,8 @@
       .map(function (nombre) {
         const ruta = RUTAS[nombre];
         return '<a href="#/' + nombre + '"' + (nombre === actual ? ' aria-current="page"' : '') + '>' +
-          '<span class="icono" aria-hidden="true">' + ruta.icono + '</span>' + ruta.titulo + '</a>';
+          '<span class="icono" aria-hidden="true">' + raiz.Iconos.html(ruta.icono, { tamano: 24 }) + '</span>' +
+          ruta.titulo + '</a>';
       }).join('');
   }
 
@@ -150,6 +151,7 @@
       .then(function (html) {
         if (miNavegacion !== numeroNavegacion) { return; } // el usuario ya se fue a otra vista
         contenedor.innerHTML = html;
+        raiz.Iconos.rellenar(contenedor); // iconos SVG de las vistas (data-icono)
         const controlador = raiz.Vistas && raiz.Vistas[nombre];
         vistaActual = { nombre: nombre, controlador: controlador };
         if (controlador && typeof controlador.montar === 'function') {
@@ -167,8 +169,8 @@
       .catch(function (error) {
         if (miNavegacion !== numeroNavegacion) { return; }
         console.error(error);
-        contenedor.innerHTML = '<section class="vista"><h1>No se pudo abrir la sección</h1>' +
-          '<p class="alerta alerta-error">' + raiz.UI.escaparHtml(error.message) + '</p>' +
+        contenedor.innerHTML = '<section class="vista"><h1>No se pudo abrir esta pantalla</h1>' +
+          '<p class="alerta alerta-error">Cierra la aplicación y vuelve a abrirla.</p>' +
           '<a class="boton boton-primario" href="#/inicio">Volver al inicio</a></section>';
       });
   }
@@ -190,14 +192,11 @@
     const chip = document.getElementById('contador-pendientes');
     const n = Number(cantidad) || 0;
     chip.querySelector('.chip-numero').textContent = String(n);
-    chip.setAttribute('aria-label', n + ' visita(s) pendiente(s) de sincronizar');
+    chip.setAttribute('aria-label', n + ' visita(s) por enviar');
     chip.hidden = n === 0;
   }
 
-  /**
-   * Cuenta los pendientes en IndexedDB.
-   * Depende de db-helper.js (Fase 2 – Integrante 2); mientras no exista, no hace nada.
-   */
+  /** Cuenta los pendientes en IndexedDB (db-helper.js, Integrante 2). Se llama al arrancar y tras cada sincronización. */
   function refrescarPendientes() {
     if (!raiz.DB || typeof raiz.DB.contar !== 'function') {
       return Promise.resolve(0);
@@ -256,10 +255,7 @@
   }
 
   function registrarServiceWorker() {
-    if (!('serviceWorker' in raiz.navigator)) {
-      raiz.UI.toast('Este navegador no permite trabajar sin conexión.', 'aviso', 6000);
-      return;
-    }
+    if (!('serviceWorker' in raiz.navigator)) { return; }
 
     const sw = raiz.navigator.serviceWorker;
 
@@ -282,8 +278,7 @@
         vigilarActualizaciones(registro);
       })
       .catch(function (error) {
-        console.error('No se pudo registrar el Service Worker', error);
-        raiz.UI.toast('No se pudo activar el modo sin conexión.', 'error');
+        console.error('[SW] No se pudo registrar el Service Worker', error);
       });
 
     // Una PWA instalada puede quedarse abierta días: al volver a primer plano buscamos versión nueva.
@@ -297,16 +292,17 @@
   // ===========================================================================
   // Mensajes Página ↔ Service Worker
   // ===========================================================================
-  const avisosCatalogoMostrados = {};
+  let avisoCatalogoMostrado = false;
 
   /** SW → página. Los tipos están documentados en AGENTS.md 5.C. */
   function recibirMensajeSW(datos) {
-    if (datos.tipo === 'CATALOGO_DESACTUALIZADO' && !avisosCatalogoMostrados[datos.recurso]) {
-      avisosCatalogoMostrados[datos.recurso] = true;
-      raiz.UI.toast('Sin conexión: se usa la copia guardada de ' + datos.recurso +
-        (datos.guardadoEn ? ' (' + raiz.Util.fechaHoraMX(datos.guardadoEn) + ')' : '') + '.', 'aviso', 5000);
+    // DEFENSA: AGENTS.md 5.B pide avisar a la UI cuando se sirve un catálogo vencido; se muestra una sola vez.
+    if (datos.tipo === 'CATALOGO_DESACTUALIZADO' && !avisoCatalogoMostrado) {
+      avisoCatalogoMostrado = true;
+      raiz.UI.toast('Sin internet: los precios y productos podrían no estar al día.', 'aviso', 5000);
     }
-    // SYNC_INICIO / SYNC_RESULTADO (Fase 4) y cualquier otro tipo se reenvían a los suscriptores.
+    // SYNC_INICIO / SYNC_RESULTADO (los envía el evento `sync` de sw.js; los atiende js/sync-cliente.js)
+    // y cualquier otro tipo se reenvían a los suscriptores.
     emitir(datos.tipo, datos);
   }
 
@@ -343,6 +339,7 @@
   // ===========================================================================
   function iniciar() {
     raiz.Instalacion.iniciar();
+    raiz.Iconos.rellenar(document); // iconos del App Shell (barra superior, tarjeta de iOS)
 
     actualizarConexion();
     raiz.addEventListener('online', actualizarConexion);
@@ -357,6 +354,7 @@
 
     registrarServiceWorker();
     refrescarPendientes();
+    raiz.SyncCliente.iniciar(); // Integrante 3: Background Sync, fallback de iOS y avisos del SW
     emitir('APP_LISTA', { version: raiz.CONFIG.APP_VERSION });
   }
 

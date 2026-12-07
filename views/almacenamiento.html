@@ -1,50 +1,45 @@
 <!-- Vista: Almacenamiento · Integrante 1 · controlador: js/vistas/almacenamiento.js -->
 <section class="vista" data-vista="almacenamiento">
-  <h1>Almacenamiento</h1>
-  <p class="vista-subtitulo">Espacio que usa la app en este dispositivo (cachés + IndexedDB).</p>
+  <h1>Espacio en el teléfono</h1>
 
   <div class="tarjeta tarjeta-destacada">
-    <h2>Cuota del navegador</h2>
     <p id="alm-cuota-texto">Calculando…</p>
     <div class="barra-progreso" role="progressbar" aria-labelledby="alm-cuota-texto" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
       <div id="alm-cuota-barra" class="barra-progreso-relleno"></div>
     </div>
     <div id="alm-cuota-alerta" class="alerta alerta-aviso" hidden>
-      El uso supera el límite recomendado. Purga el historial sincronizado en la
-      <a href="#/bitacora">Bitácora</a> o limpia la caché de imágenes.
+      Se está llenando el espacio. Borra el historial enviado en
+      <a href="#/bitacora">Mis visitas</a> o las fotos guardadas de los productos.
     </div>
   </div>
 
   <div class="tarjeta">
-    <h2>Almacenamiento persistente</h2>
+    <h2>Seguridad de tus datos</h2>
     <p id="alm-persistencia-texto">Verificando…</p>
-    <p class="vista-subtitulo">Si es persistente, el navegador no borrará los datos de la app cuando le falte espacio.</p>
-    <button id="alm-btn-persistir" class="boton boton-secundario" type="button" hidden>Solicitar almacenamiento persistente</button>
+    <button id="alm-btn-persistir" class="boton boton-secundario" type="button" hidden>Proteger mis datos</button>
   </div>
 
   <div class="tarjeta">
-    <h2>Cachés del Service Worker</h2>
+    <h2>Qué ocupa espacio</h2>
     <div class="tabla-contenedor">
       <table class="tabla">
-        <thead><tr><th>Caché</th><th class="numero">Entradas</th><th class="numero">Tamaño</th></tr></thead>
+        <thead><tr><th>Contenido</th><th class="numero">Elementos</th><th class="numero">Tamaño</th></tr></thead>
         <tbody id="alm-tabla-caches"><tr><td colspan="3">Calculando…</td></tr></tbody>
       </table>
     </div>
-    <p class="vista-subtitulo" id="alm-fuente-caches"></p>
   </div>
 
   <div class="tarjeta">
-    <h2>IndexedDB</h2>
+    <h2>Información guardada</h2>
     <div class="tabla-contenedor">
       <table class="tabla">
-        <thead><tr><th>Store</th><th class="numero">Registros</th></tr></thead>
+        <thead><tr><th>Información</th><th class="numero">Registros</th></tr></thead>
         <tbody id="alm-tabla-stores"><tr><td colspan="2">Calculando…</td></tr></tbody>
       </table>
     </div>
   </div>
 
   <div class="acciones">
-    <button id="alm-btn-actualizar" class="boton boton-primario" type="button">↻ Actualizar</button>
-    <button id="alm-btn-limpiar-imagenes" class="boton boton-secundario" type="button">🧹 Limpiar caché de imágenes</button>
+    <button id="alm-btn-limpiar-imagenes" class="boton boton-secundario" type="button"><span data-icono="eliminar"></span> Borrar fotos de productos guardadas</button>
   </div>
 </section>
