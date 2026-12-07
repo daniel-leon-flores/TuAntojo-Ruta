@@ -16,8 +16,10 @@
   const Reglas = raiz.Reglas;
   const DB = raiz.DB;
 
-  // Valores de la cabecera `x-sw-fuente` que pone sw.js (sin cabecera = respuesta de la red).
-  const FUENTE_SW = { COPIA: 'cache', SIN_COPIA: 'sin-copia' };
+  const HistorialServidor = raiz.HistorialServidor;
+
+  const TEXTO_SIN_OFICINA = 'No se pudo consultar la oficina: solo se ven las visitas de este teléfono. ' +
+    'Pulsa Actualizar para intentar de nuevo.';
 
   let contenedor = null;
   let cancelarSuscripcion = null;
@@ -48,79 +50,20 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Lectura de datos del servidor (GET /api/visitas, Network First en el SW)
+  // Combinación local + servidor (la lectura del servidor vive en js/historial-servidor.js)
   // ---------------------------------------------------------------------------
-
-  /**
-   * Visitas del día en el servidor (sin fotos). Nunca lanza.
-   * DEFENSA: se lee la cabecera `x-sw-fuente` para decirle al supervisor si el dato es EN VIVO o una
-   * copia guardada por el Service Worker (y de qué hora), como pide la sección 6.
-   * @param {string} fecha AAAA-MM-DD
-   * @returns {Promise<{ visitas: Array|null, descripcion: string }>}
-   */
-  function pedirVisitasServidor(fecha) {
-    return Util.fetchConTimeout(Util.urlApi('visitas') + '?fecha=' + encodeURIComponent(fecha))
-      .then(function (respuesta) {
-        const fuente = respuesta.headers.get('x-sw-fuente');
-        if (fuente === FUENTE_SW.SIN_COPIA) {
-          return { visitas: null, descripcion: null };
-        }
-        if (!respuesta.ok) {
-          return { visitas: null, descripcion: null };
-        }
-        return respuesta.json().then(function (visitas) {
-          return { visitas: visitas, descripcion: describirFuenteServidor(respuesta, fuente) };
-        });
-      })
-      .catch(function (error) {
-        console.warn('[SUPERVISOR] Sin visitas del servidor:', error.message);
-        return { visitas: null, descripcion: null };
-      });
-  }
-
-  /** "oficina (al momento)" o "oficina (copia guardada el <fecha y hora>)". */
-  function describirFuenteServidor(respuesta, fuente) {
-    if (fuente !== FUENTE_SW.COPIA) { return 'oficina (al momento)'; }
-    const guardadaEn = Number(respuesta.headers.get('x-sw-timestamp'));
-    return 'oficina (copia guardada el ' + Util.fechaHoraMX(new Date(guardadaEn).toISOString()) + ')';
-  }
-
-  // ---------------------------------------------------------------------------
-  // Combinación local + servidor
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Une dos listas de visitas (o resúmenes) por idVisita, sin duplicar.
-   * DEFENSA: una visita ya sincronizada está en los DOS lados; si se sumaran ambas listas se
-   * contaría dos veces. Lo local gana porque trae el estatusSync real y la foto.
-   */
-  function unirPorIdVisita(listaServidor, listaLocal) {
-    const porId = {};
-    listaServidor.forEach(function (elemento) { porId[elemento.idVisita] = elemento; });
-    listaLocal.forEach(function (elemento) { porId[elemento.idVisita] = elemento; });
-    return Object.keys(porId).map(function (idVisita) { return porId[idVisita]; });
-  }
-
-  /** Convierte una visita del servidor al mismo resumen que guarda bitacora_local. */
-  function resumirVisitaServidor(visita) {
-    const resumen = DB.resumenParaBitacora(visita);
-    const anaquel = visita.observacionesAnaquel || {};
-    // Si está en el servidor, está sincronizada (el documento trae el estatus con que se envió).
-    resumen.estatusSync = DB.ESTADOS_SYNC.SINCRONIZADO;
-    // El servidor quita la foto del listado, pero avisa si la tiene.
-    resumen.tieneFoto = Boolean(anaquel.tieneFoto);
-    return resumen;
-  }
 
   /**
    * Lee y combina todo lo que necesita el panel.
+   * DEFENSA: como no hay sesiones, el supervisor ve TODAS las visitas que tiene el servidor (las de cualquier
+   * dispositivo) más las que este teléfono aún no ha podido enviar.
    * @param {string} fecha AAAA-MM-DD
    * @param {boolean} usarServidor true si hay internet (sin internet solo se usan los datos del teléfono)
-   * @returns {Promise<{ resumenes: Array, visitas: Array, fuentes: string[] }>}
+   * @returns {Promise<{ resumenes: Array, visitas: Array, fuentes: string[], avisoServidor: string }>}
    */
   function leerDatosDelPanel(fecha, usarServidor) {
     let promesaServidor = Promise.resolve({ visitas: null, descripcion: null });
-    if (usarServidor) { promesaServidor = pedirVisitasServidor(fecha); }
+    if (usarServidor) { promesaServidor = HistorialServidor.pedirVisitas(fecha); }
 
     return Promise.all([leerBitacoraDelDia(fecha), leerVisitasOutboxDelDia(fecha), promesaServidor])
       .then(function (datos) {
@@ -129,12 +72,14 @@
         const fuentes = ['este teléfono'];
         if (servidor.descripcion) { fuentes.push(servidor.descripcion); }
         return {
-          resumenes: unirPorIdVisita(visitasServidor.map(resumirVisitaServidor), datos[0]),
-          visitas: unirPorIdVisita(visitasServidor, datos[1]),
-          fuentes: fuentes
+          resumenes: HistorialServidor.unirPorIdVisita(visitasServidor.map(HistorialServidor.resumirVisita), datos[0]),
+          visitas: HistorialServidor.unirPorIdVisita(visitasServidor, datos[1]),
+          fuentes: fuentes,
+          avisoServidor: (usarServidor && !servidor.visitas) ? TEXTO_SIN_OFICINA : ''
         };
       });
   }
+
 
   // ---------------------------------------------------------------------------
   // Cálculo de indicadores
@@ -323,7 +268,8 @@
     pintarMantenimientos(mantenimientos, fotosPorVisita(datos.visitas));
     pintarConsolidado(consolidarPorSku(datos.visitas));
     $('#sup-fuente').textContent = 'Datos de: ' + datos.fuentes.join(' y ') +
-      ' · Actualizado: ' + Util.fechaHoraMX(new Date().toISOString());
+      ' · Actualizado: ' + Util.fechaHoraMX(new Date().toISOString()) +
+      (datos.avisoServidor ? ' · ' + datos.avisoServidor : '');
   }
 
   function cargarPanel() {
@@ -340,6 +286,11 @@
   // Ciclo de vida
   // ---------------------------------------------------------------------------
 
+  /** Al volver a la app (ej. después de usar otra), se piden de nuevo los datos para ver visitas nuevas de otros dispositivos. */
+  function alVolverAVerLaApp() {
+    if (contenedor && document.visibilityState === 'visible') { cargarPanel(); }
+  }
+
   function cargarCatalogoProductos() {
     return raiz.Catalogos.obtenerProductos().then(function (lista) {
       productosPorSku = {};
@@ -353,6 +304,8 @@
       contenedor = elemento;
       $('#sup-fecha').value = Util.diaMX(new Date().toISOString());
       $('#sup-fecha').addEventListener('change', cargarPanel);
+      $('#sup-btn-actualizar').addEventListener('click', cargarPanel);
+      document.addEventListener('visibilitychange', alVolverAVerLaApp);
       // Al enviar una visita hay que refrescar los números (el conteo de pendientes baja).
       cancelarSuscripcion = raiz.App.suscribir('SYNC_RESULTADO', cargarPanel);
       cargarCatalogoProductos().then(cargarPanel);
@@ -360,6 +313,7 @@
     desmontar: function () {
       if (cancelarSuscripcion) { cancelarSuscripcion(); }
       cancelarSuscripcion = null;
+      document.removeEventListener('visibilitychange', alVolverAVerLaApp);
       contenedor = null;
       productosPorSku = {};
     }

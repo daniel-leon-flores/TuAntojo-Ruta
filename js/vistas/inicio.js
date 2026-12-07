@@ -1,25 +1,12 @@
 /**
  * Módulo: Controlador de la vista Inicio (self.Vistas.inicio)
  * Responsable: Integrante 1 – App Shell
- * Propósito: Selector de rol (Preventista / Supervisor), accesos rápidos según el rol,
- *            y ayuda de instalación (Android: botón; iOS: instrucciones).
+ * Propósito: Selector de rol (Preventista / Supervisor) y ayuda de instalación
+ *            (Android: botón; iOS: instrucciones). Si la app ya corre instalada, la tarjeta se oculta.
  * Requisitos que cubre: Sección 6 de AGENTS.md (selector de rol), 4.A (instalación)
  */
 (function (raiz) {
   'use strict';
-
-  const ACCESOS = {
-    preventista: [
-      { ruta: 'visita', icono: 'ubicacion', titulo: 'Nueva visita', detalle: 'Pedido y foto del exhibidor' },
-      { ruta: 'bitacora', icono: 'bitacora', titulo: 'Mis visitas', detalle: 'Las que ya se enviaron y las que faltan' },
-      { ruta: 'almacenamiento', icono: 'almacenamiento', titulo: 'Espacio en el teléfono', detalle: 'Cuánto ocupa la app' }
-    ],
-    supervisor: [
-      { ruta: 'supervisor', icono: 'panel', titulo: 'Resumen del día', detalle: 'Ventas, visitas y productos a surtir' },
-      { ruta: 'bitacora', icono: 'bitacora', titulo: 'Visitas', detalle: 'Las registradas en este teléfono' },
-      { ruta: 'almacenamiento', icono: 'almacenamiento', titulo: 'Espacio en el teléfono', detalle: 'Cuánto ocupa la app' }
-    ]
-  };
 
   let contenedor = null;
   let cancelarSuscripcion = null;
@@ -30,21 +17,13 @@
     Array.prototype.forEach.call(botones, function (boton) {
       boton.setAttribute('aria-pressed', String(boton.getAttribute('data-rol') === rol));
     });
-
-    const accesos = rol ? ACCESOS[rol] : [];
-    contenedor.querySelector('#titulo-accesos').hidden = accesos.length === 0;
-    contenedor.querySelector('#accesos-rapidos').innerHTML = accesos.map(function (a) {
-      return '<a class="acceso" href="#/' + a.ruta + '"><span class="icono" aria-hidden="true">' + raiz.Iconos.html(a.icono, { tamano: 28 }) + '</span>' +
-        '<span>' + a.titulo + '<small>' + a.detalle + '</small></span></a>';
-    }).join('');
   }
 
   function pintarInstalacion() {
-    const texto = contenedor.querySelector('#inicio-estado-instalacion');
     const boton = contenedor.querySelector('#inicio-btn-instalar');
     if (raiz.Instalacion.esStandalone()) {
-      texto.innerHTML = raiz.Iconos.html('correcto') + ' Ya estás usando la app instalada.';
-      boton.hidden = true;
+      // Ya instalada: no se muestra nada (ni tarjeta ni mensaje).
+      contenedor.querySelector('#inicio-tarjeta-instalar').hidden = true;
     } else if (raiz.Instalacion.puedeInstalar()) {
       boton.textContent = 'Instalar ahora';
     } else if (raiz.Instalacion.esIOS()) {

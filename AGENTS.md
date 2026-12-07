@@ -31,8 +31,9 @@ Estas reglas aplican a **todo** el código del repositorio: frontend, `sw.js`, b
 - Prohibido cualquier framework o librería: React, Angular, Vue, Svelte, jQuery, Workbox, Dexie, PouchDB,
   `idb`, localForage, Chart.js, Bootstrap JS, Tailwind (ni por CDN), etc.
 - Prohibidos bundlers/transpiladores: Vite, Webpack, Parcel, Babel, TypeScript.
-- **Cero dependencias npm** en el frontend y en el backend (`package.json` del backend sin `dependencies`).
-  El backend usa solo módulos nativos de Node (`http`, `fs`, `path`, `url`, `crypto`).
+- **Cero dependencias npm** en el frontend. El backend tiene **una sola excepción autorizada por el equipo: el paquete
+  `pg`** (cliente oficial de PostgreSQL), declarado en `backend/package.json`; no se permite ninguna otra dependencia.
+  El resto del backend usa solo módulos nativos de Node (`http`, `fs`, `path`, `url`, `crypto`).
 - Gráficas del panel: con CSS o SVG hechos a mano.
 - Usa **scripts clásicos** (`<script src="..." defer>`), **no** módulos ES (`import`/`export`), para que
   los mismos archivos se puedan cargar en el Service Worker con `importScripts()`. Cada script expone
@@ -112,8 +113,8 @@ tiene la misma prioridad que el funcionamiento: si hay que elegir entre código 
 └───────────────┬─────────────────────────────────────────────────┘
                 │ fetch (CORS, HTTPS)
 ┌───────────────▼──────────────── Backend REST propio ────────────┐
-│ backend/server.js (Node nativo, sin dependencias)               │
-│ Persistencia en JSON; reutiliza js/reglas-negocio.js para       │
+│ backend/server.js (Node nativo + paquete pg)                    │
+│ Persistencia en PostgreSQL; reutiliza js/reglas-negocio.js para │
 │ revalidar del lado servidor; idempotente por idVisita           │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -144,13 +145,16 @@ tiene la misma prioridad que el funcionamiento: si hay que elegir entre código 
 ├── img/
 │   ├── icons/                 # icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png (180)
 │   ├── screenshots/           # wide.png (ej. 1280x720), narrow.png (ej. 720x1280)
-│   ├── productos/             # ≥ 35 imágenes (para poder demostrar el FIFO de 30)
 │   └── placeholder-producto.svg
 ├── backend/
 │   ├── server.js
-│   ├── package.json           # sin dependencies; "start": "node server.js"
-│   ├── data/seed.json
-│   └── README.md              # cómo desplegarlo
+│   ├── package.json           # única dependencia: "pg"; "start": "node server.js", "sembrar": "node db/sembrar.js"
+│   ├── .env.example           # DATABASE_URL, ORIGENES_PERMITIDOS… (el .env real NO se sube a git)
+│   ├── cargar-entorno.js
+│   ├── db/                    # conexion.js (pool de pg), repositorio.js, esquema.sql, sembrar.js
+│   ├── data/seed.json         # tiendas y productos iniciales
+│   ├── data/imagenes/         # ≥ 35 imágenes (se cargan a PostgreSQL; permiten demostrar el FIFO de 30)
+│   └── README.md              # PostgreSQL local y despliegue en Render
 ├── tests/reglas-negocio.test.js   # node + assert, sin librerías
 ├── tools/verificar-restricciones.js
 └── docs/defensa/integrante-{1..4}.md
@@ -313,7 +317,7 @@ Decisiones para casos que el enunciado no detalla (documentarlas en el README):
 | App Shell: `./`, `index.html`, `views/*.html`, CSS, todos los JS (`db-helper.js`, `geo-helper.js`, `camera-helper.js`, `app.js`, etc.), íconos, placeholder, manifest | **Cache First** (precaché en `install` con `cache.addAll`) | `ta-shell-v{APP_VERSION}` | Navegaciones (`request.mode === 'navigate'`) → `index.html` en caché |
 | `GET {API}/establecimientos` | **Cache First con TTL 24h** | `ta-catalogos-v{N}` | Copia con cabecera `x-sw-timestamp` |
 | `GET {API}/productos` | **Cache First con TTL 12h** | `ta-catalogos-v{N}` | Ídem |
-| `img/productos/*` | **Cache First con TTL + FIFO máx. 30** | `ta-imagenes-v{N}` | Tras cada `put`, `limitarCache()` borra `keys()[0]` mientras haya > 30. Si falla la red y no hay copia → placeholder |
+| `GET {API}/imagenes/:sku` (imágenes de productos, servidas por el backend desde PostgreSQL) | **Cache First con TTL + FIFO máx. 30** | `ta-imagenes-v{N}` | Tras cada `put`, `limitarCache()` borra `keys()[0]` mientras haya > 30. El SW las pide con `mode: 'cors'` (una petición `no-cors` daría una respuesta opaca). Si falla la red y no hay copia → placeholder |
 | `GET {API}/visitas*` (historial) | **Network First** con timeout | `ta-historial-v{N}` | Sin red → última copia; sin copia → JSON vacío con aviso |
 | `POST` y cualquier no-GET | **Sin interceptar** | — | Nunca cachear POST |
 
@@ -384,19 +388,20 @@ Decisiones para casos que el enunciado no detalla (documentarlas en el README):
 
 ## 7. Backend REST propio (`backend/`)
 
-- Node nativo (`http`), **sin dependencias**, sin `async/await`, puerto `process.env.PORT || 3000`.
+- Node nativo (`http`), solo la dependencia `pg`, sin `async/await`, puerto `process.env.PORT || 3000`.
 - CORS: `Access-Control-Allow-Origin` para el origen de GitHub Pages y `http://localhost:*`; responder `OPTIONS`.
 - Límite de cuerpo ~6 MB (fotos en base64). Respuestas JSON.
-- Persistencia en `backend/data/db.json` con escritura atómica (archivo temporal + `rename`), envuelta en `new Promise`. Semilla en `data/seed.json`.
+- Persistencia en **PostgreSQL** (variable `DATABASE_URL`) mediante el paquete `pg` (pool de conexiones en `db/conexion.js`, usado con `.then()`, sin `async/await`). Tablas en `db/esquema.sql`; datos iniciales en `data/seed.json` + `data/imagenes/`, cargados por `db/sembrar.js` (idempotente; el servidor siembra solo si las tablas están vacías o con `SEMBRAR_AL_ARRANCAR=true`). Las imágenes de productos se guardan en la base (`bytea`).
 - Endpoints:
   - `GET /api/salud`
   - `GET /api/establecimientos`
-  - `GET /api/productos`
-  - `POST /api/visitas` → revalida con `reglas-negocio.js` (recalcula precios; ignora los precios enviados), `201` creado, `200 { duplicado: true }` si el `idVisita` ya existe, `422 { errores }` si viola reglas.
+  - `GET /api/productos` (cada producto trae `imagenUrl` absoluta hacia `/api/imagenes/:sku`)
+  - `GET /api/imagenes/:sku`
+  - `POST /api/visitas` → revalida con `reglas-negocio.js` (recalcula precios; ignora los precios enviados), `201` creado, `200 { duplicado: true }` si el `idVisita` ya existe (garantizado por la llave primaria), `422 { errores }` si viola reglas.
   - `GET /api/visitas?fecha=YYYY-MM-DD` (sin fotos) y `GET /api/visitas/:idVisita` (con foto)
   - `GET /api/consolidado?fecha=YYYY-MM-DD` → suma de cantidades por SKU
-- Semilla: ~8 establecimientos en Morelos con límites de crédito variados (uno bajo, ~$300, para demostrar RN-04; uno `activo: false`), **una “Tienda Demo Aula”** cuyas coordenadas el equipo reemplazará por las del salón de la defensa, y **≥ 35 productos** de dulces tradicionales (alegrías, cocadas, jamoncillos, tamarindos, obleas, palanquetas, mazapanes, glorias, borrachitos, muéganos, ates, pepitorias…) con `minimoMayoreo` realistas y `imagenUrl` relativa (`./img/productos/...`).
-- `backend/README.md`: cómo correrlo localmente y desplegarlo en un servicio con HTTPS (la página en HTTPS no puede llamar a un backend `http://`). Advertir que en planes gratuitos el servicio puede “dormirse” y que hay que despertarlo antes de la demo con `/api/salud`.
+- Semilla: ~8 establecimientos en Morelos con límites de crédito variados (uno bajo, ~$300, para demostrar RN-04; uno `activo: false`), **una “Tienda Demo Aula”** cuyas coordenadas el equipo reemplazará por las del salón de la defensa, y **≥ 35 productos** de dulces tradicionales (alegrías, cocadas, jamoncillos, tamarindos, obleas, palanquetas, mazapanes, glorias, borrachitos, muéganos, ates, pepitorias…) con `minimoMayoreo` realistas y su imagen en `data/imagenes/`.
+- `backend/README.md`: cómo correrlo localmente con PostgreSQL y desplegarlo en Render con HTTPS (la página en HTTPS no puede llamar a un backend `http://`). Advertir que en planes gratuitos el servicio puede “dormirse” y que hay que despertarlo antes de la demo con `/api/salud`.
 
 ---
 

@@ -27,7 +27,7 @@
   // APP_VERSION: súbela en CADA despliegue. Cambia el nombre de la caché del App Shell
   // (ta-shell-v<versión>), el navegador detecta un Service Worker nuevo y aparece el banner
   // "Nueva versión disponible".
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.2.1';
 
   // Versión de las cachés de DATOS (catálogos, imágenes, historial). Súbela solo si cambia el
   // formato de lo que se guarda; así los catálogos no se pierden en cada despliegue.
