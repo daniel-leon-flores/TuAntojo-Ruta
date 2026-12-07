@@ -30,15 +30,25 @@
   }
 
   /**
-   * ¿Es iPhone / iPad / iPod?
-   * Desde iPadOS 13 el iPad se presenta como "Macintosh" en el userAgent; se distingue de una Mac
-   * real porque tiene pantalla táctil (maxTouchPoints > 1).
+   * ¿El navegador es el de iPhone / iPad (WebKit de iOS), que solo permite instalar A MANO?
+   *
+   * DEFENSA: NO leemos navigator.userAgent ni navigator.platform. Esas cadenas se pueden falsificar,
+   * cambian entre versiones (desde iPadOS 13 el iPad dice ser "Macintosh") y están siendo
+   * recortadas por los navegadores. En su lugar usamos DETECCIÓN DE CARACTERÍSTICAS
+   * (feature detection): preguntamos qué SABE HACER el navegador, no cómo se llama.
+   *
+   *  1. `'standalone' in navigator` → propiedad que solo implementa el WebKit de iOS/iPadOS
+   *     (Safari y también Chrome/Firefox de iPhone, que por obligación usan WebKit).
+   *     Cubre el iPad moderno sin trucos extra.
+   *  2. `!('onbeforeinstallprompt' in window)` → el navegador NO ofrece instalación programática,
+   *     así que hay que mostrar las instrucciones "Compartir → Agregar a pantalla de inicio".
+   *
+   * @returns {boolean} true si hay que mostrar la tarjeta de instalación manual de iOS (4.A)
    */
   function esIOS() {
-    const nav = raiz.navigator;
-    const porUserAgent = /iphone|ipad|ipod/i.test(nav.userAgent || '');
-    const esIPadModerno = nav.platform === 'MacIntel' && nav.maxTouchPoints > 1;
-    return porUserAgent || esIPadModerno;
+    const tienePropiedadStandaloneDeIOS = 'standalone' in raiz.navigator;
+    const soportaInstalacionProgramatica = 'onbeforeinstallprompt' in raiz;
+    return tienePropiedadStandaloneDeIOS && !soportaInstalacionProgramatica;
   }
 
   function puedeInstalar() {

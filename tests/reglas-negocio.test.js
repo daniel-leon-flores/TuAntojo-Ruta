@@ -10,7 +10,12 @@
 'use strict';
 
 const assert = require('assert');
+const CONFIG = require('../js/config.js');
 const Reglas = require('../js/reglas-negocio.js');
+
+// Los límites de RN-02 salen de config.js: si en la defensa cambian el radio, las pruebas lo siguen.
+const RADIO = CONFIG.RADIO_GEOCERCA_M;
+const PRECISION_MAXIMA = CONFIG.PRECISION_MAX_M;
 
 // Datos de referencia reutilizados por los tests ------------------------------------------------
 const TIENDA_DEMO = {
@@ -151,57 +156,102 @@ prueba('RN-04: contado NO exige límite', function () {
 // RN-02 · geocerca (149 / 150 / 151 m) y precisión (50 / 51 m)
 // ---------------------------------------------------------------------------
 
-// Aproximación: 1 grado de latitud ≈ 111320 m. Para desplazar N metros en latitud:
-//   dLat = N / 111320
-function moverNorte(punto, metros) {
-  return { lat: punto.lat + metros / 111320, lng: punto.lng };
+// Metros que mide 1 grado de latitud en la MISMA esfera que usa Haversine (radio 6 371 000 m).
+// Con 111320 (el valor del elipsoide) "150 m" daba 149.8 m y la frontera no se probaba de verdad.
+const METROS_POR_GRADO = 6371000 * Math.PI / 180;
+
+/** Coordenadas a `metros` al norte de la tienda demo, con la precisión indicada. */
+function coordenadasAlNorte(metros, precisionMetros) {
+  return {
+    lat: TIENDA_DEMO.latitudRef + metros / METROS_POR_GRADO,
+    lng: TIENDA_DEMO.longitudRef,
+    precisionMetros: precisionMetros === undefined ? 10 : precisionMetros
+  };
 }
 
-prueba('RN-02: distancia 149 m → en_sitio', function () {
-  const coords = { lat: moverNorte({ lat: TIENDA_DEMO.latitudRef, lng: TIENDA_DEMO.longitudRef }, 149).lat,
-    lng: TIENDA_DEMO.longitudRef, precisionMetros: 10 };
-  const evaluacion = Reglas.evaluarGeocerca(coords, TIENDA_DEMO);
+prueba('RN-02: distancia RADIO - 1 (149 m) → en_sitio', function () {
+  const evaluacion = Reglas.evaluarGeocerca(coordenadasAlNorte(RADIO - 1), TIENDA_DEMO);
   assert.strictEqual(evaluacion.validacionGeocerca, Reglas.VALIDACION_GEOCERCA.EN_SITIO);
-  assert.ok(evaluacion.distanciaMetros <= 150);
+  assert.strictEqual(evaluacion.distanciaMetros, RADIO - 1);
 });
 
-prueba('RN-02: distancia 150 m exactos → en_sitio', function () {
-  const coords = { lat: moverNorte({ lat: TIENDA_DEMO.latitudRef, lng: TIENDA_DEMO.longitudRef }, 150).lat,
-    lng: TIENDA_DEMO.longitudRef, precisionMetros: 10 };
-  const evaluacion = Reglas.evaluarGeocerca(coords, TIENDA_DEMO);
-  // La frontera `distancia > 150` es exclusiva: 150.0 exactos todavía es EN_SITIO.
+prueba('RN-02: distancia RADIO exacto (150 m) → en_sitio', function () {
+  const evaluacion = Reglas.evaluarGeocerca(coordenadasAlNorte(RADIO), TIENDA_DEMO);
+  // La frontera `distancia > RADIO` es exclusiva: 150 m exactos todavía es EN_SITIO.
   assert.strictEqual(evaluacion.validacionGeocerca, Reglas.VALIDACION_GEOCERCA.EN_SITIO);
+  assert.strictEqual(evaluacion.distanciaMetros, RADIO);
 });
 
-prueba('RN-02: distancia 151 m → fuera_rango con exigeMotivo', function () {
-  const coords = { lat: moverNorte({ lat: TIENDA_DEMO.latitudRef, lng: TIENDA_DEMO.longitudRef }, 200).lat,
-    lng: TIENDA_DEMO.longitudRef, precisionMetros: 10 };
-  const evaluacion = Reglas.evaluarGeocerca(coords, TIENDA_DEMO);
+prueba('RN-02: distancia RADIO + 1 (151 m) → fuera_rango con exigeMotivo', function () {
+  const evaluacion = Reglas.evaluarGeocerca(coordenadasAlNorte(RADIO + 1), TIENDA_DEMO);
   assert.strictEqual(evaluacion.validacionGeocerca, Reglas.VALIDACION_GEOCERCA.FUERA_RANGO);
   assert.strictEqual(evaluacion.exigeMotivo, true);
+  assert.strictEqual(evaluacion.distanciaMetros, RADIO + 1);
 });
 
-prueba('RN-02: precisión 50 m → sigue evaluando (en_sitio)', function () {
-  const coords = { lat: TIENDA_DEMO.latitudRef, lng: TIENDA_DEMO.longitudRef, precisionMetros: 50 };
-  const evaluacion = Reglas.evaluarGeocerca(coords, TIENDA_DEMO);
+prueba('RN-02: precisión = PRECISION_MAX_M (50 m) → sigue evaluando (en_sitio)', function () {
+  const evaluacion = Reglas.evaluarGeocerca(coordenadasAlNorte(0, PRECISION_MAXIMA), TIENDA_DEMO);
   assert.strictEqual(evaluacion.validacionGeocerca, Reglas.VALIDACION_GEOCERCA.EN_SITIO);
 });
 
-prueba('RN-02: precisión 51 m → manual (exige Plan B)', function () {
-  const coords = { lat: TIENDA_DEMO.latitudRef, lng: TIENDA_DEMO.longitudRef, precisionMetros: 51 };
-  const evaluacion = Reglas.evaluarGeocerca(coords, TIENDA_DEMO);
+prueba('RN-02: precisión PRECISION_MAX_M + 1 (51 m) → manual (exige Plan B)', function () {
+  const evaluacion = Reglas.evaluarGeocerca(coordenadasAlNorte(0, PRECISION_MAXIMA + 1), TIENDA_DEMO);
   assert.strictEqual(evaluacion.validacionGeocerca, Reglas.VALIDACION_GEOCERCA.MANUAL);
 });
 
 prueba('RN-02: fuera_rango sin motivo suficiente → error en validarEvidenciaPresencia', function () {
   const registro = {
-    coordenadas: { lat: TIENDA_DEMO.latitudRef + 0.01, lng: TIENDA_DEMO.longitudRef, precisionMetros: 10 },
+    coordenadas: coordenadasAlNorte(RADIO + 50),
     validacionGeocerca: Reglas.VALIDACION_GEOCERCA.FUERA_RANGO,
     motivoFueraRango: 'corto'
   };
   const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
   assert.strictEqual(r.valida, false);
   assert.ok(tieneError(r, 'RN-02', 'motivoFueraRango'));
+});
+
+prueba('RN-02: fuera_rango con motivo suficiente → válido', function () {
+  const registro = {
+    coordenadas: coordenadasAlNorte(RADIO + 50),
+    validacionGeocerca: Reglas.VALIDACION_GEOCERCA.FUERA_RANGO,
+    motivoFueraRango: 'La tienda estaba cerrada; atendí al dueño en su domicilio'
+  };
+  assert.strictEqual(Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO).valida, true);
+});
+
+prueba('RN-02: 5 km declarados como "en_sitio" → error (la geocerca se recalcula)', function () {
+  const registro = {
+    coordenadas: coordenadasAlNorte(5000),
+    distanciaMetros: 3, // mentira del cliente: se ignora
+    validacionGeocerca: Reglas.VALIDACION_GEOCERCA.EN_SITIO
+  };
+  const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
+  assert.strictEqual(r.valida, false);
+  assert.ok(tieneError(r, 'RN-02', 'validacionGeocerca'));
+});
+
+prueba('RN-02: en sitio declarado como "fuera_rango" → error (no coincide con lo calculado)', function () {
+  const registro = {
+    coordenadas: coordenadasAlNorte(10),
+    validacionGeocerca: Reglas.VALIDACION_GEOCERCA.FUERA_RANGO,
+    motivoFueraRango: 'motivo suficientemente largo'
+  };
+  const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
+  assert.strictEqual(r.valida, false);
+  assert.ok(tieneError(r, 'RN-02', 'validacionGeocerca'));
+});
+
+prueba('RN-02: las reglas usan el radio de config.js (si se cambia, cambia el resultado)', function () {
+  const radioOriginal = CONFIG.RADIO_GEOCERCA_M;
+  try {
+    CONFIG.RADIO_GEOCERCA_M = radioOriginal + 100;
+    const evaluacion = Reglas.evaluarGeocerca(coordenadasAlNorte(radioOriginal + 50), TIENDA_DEMO);
+    assert.strictEqual(evaluacion.validacionGeocerca, Reglas.VALIDACION_GEOCERCA.EN_SITIO);
+  } catch (error) {
+    CONFIG.RADIO_GEOCERCA_M = radioOriginal;
+    throw error;
+  }
+  CONFIG.RADIO_GEOCERCA_M = radioOriginal;
 });
 
 // ---------------------------------------------------------------------------
@@ -314,6 +364,16 @@ prueba('Cantidad > stockDisponible → error', function () {
   const r = Reglas.validarMinimos(pedidoRecalculado, catalogo, { exigirPedido: true });
   assert.strictEqual(r.valida, false);
   assert.ok(tieneError(r, 'RN-03', 'stock'));
+});
+
+prueba('Mismo SKU en dos partidas → error (no se puede saltar el stock)', function () {
+  const mitadMasUno = PRODUCTO.stockDisponible / 2 + 1; // 2 × 51 = 102 > stock 100
+  const pedidoRecalculado = Reglas.calcularPedido(
+    { items: [{ sku: 'DUL-001', cantidad: mitadMasUno }, { sku: 'DUL-001', cantidad: mitadMasUno }] },
+    PRODUCTOS_POR_SKU);
+  const r = Reglas.validarMinimos(pedidoRecalculado, PRODUCTOS_POR_SKU, { exigirPedido: true });
+  assert.strictEqual(r.valida, false);
+  assert.ok(tieneError(r, 'RN-03', 'más de una partida'));
 });
 
 // ---------------------------------------------------------------------------
