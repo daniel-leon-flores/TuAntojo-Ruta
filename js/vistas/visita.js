@@ -816,27 +816,18 @@
     }).join('');
   }
 
-  /** Una fila del resumen final; el contenido ya viene con el texto escapado. */
-  function filaResumen(titulo, contenidoHtml) {
-    return '<dt>' + titulo + '</dt><dd>' + contenidoHtml + '</dd>';
+  /** Una fila "dato: valor" del ticket; el valor ya viene con el texto escapado. */
+  function filaTicket(titulo, valorHtml) {
+    return '<dt>' + titulo + '</dt><dd>' + valorHtml + '</dd>';
   }
 
   function textoUbicacionResumen(registro) {
     const partes = [UI.etiqueta('ubicacion', registro.validacionGeocerca)];
     if (registro.distanciaMetros !== null && registro.distanciaMetros !== undefined) {
-      partes.push('a ' + registro.distanciaMetros + ' metros de la tienda');
+      partes.push('a ' + registro.distanciaMetros + ' m de la tienda');
     }
     if (registro.motivoFueraRango) { partes.push('motivo: ' + registro.motivoFueraRango); }
     return UI.escaparHtml(partes.join(' · '));
-  }
-
-  function textoPedidoResumen(pedidoCalc) {
-    if (pedidoCalc.items.length === 0) { return 'Sin pedido'; }
-    return pedidoCalc.items.map(function (partida) {
-      const producto = productosPorSku[partida.sku] || {};
-      return UI.escaparHtml(partida.cantidad + ' × ' + (producto.nombre || partida.sku) + ' — ' +
-        Util.formatoMoneda(partida.subtotal));
-    }).join('<br>');
   }
 
   function textoExhibidorResumen(anaquel) {
@@ -847,23 +838,50 @@
     return UI.escaparHtml(partes.join(' · '));
   }
 
-  /** Paso 5: resumen de lo capturado en los pasos anteriores, para revisarlo antes de confirmar. */
+  /** Una fila de la tabla de productos del ticket: cantidad, nombre e importe. */
+  function filaProductoTicket(partida) {
+    const producto = productosPorSku[partida.sku] || {};
+    return '<tr><td class="numero">' + partida.cantidad + '</td>' +
+      '<td>' + UI.escaparHtml(producto.nombre || partida.sku) + '</td>' +
+      '<td class="numero">' + UI.escaparHtml(Util.formatoMoneda(partida.subtotal)) + '</td></tr>';
+  }
+
+  /** Tabla de productos del ticket, o un aviso cuando la visita se cierra sin venta. */
+  function htmlProductosTicket(pedidoCalc) {
+    if (pedidoCalc.items.length === 0) {
+      return '<p class="ticket-sin-pedido">Visita sin pedido</p>';
+    }
+    return '<table class="ticket-tabla">' +
+      '<thead><tr><th class="numero">Cant.</th><th>Producto</th><th class="numero">Importe</th></tr></thead>' +
+      '<tbody>' + pedidoCalc.items.map(filaProductoTicket).join('') + '</tbody></table>';
+  }
+
+  /** Total y forma de pago al pie del ticket (solo si hay pedido). */
+  function htmlTotalTicket(pedidoCalc) {
+    if (pedidoCalc.items.length === 0) { return ''; }
+    return '<div class="ticket-total"><span>Total</span><strong>' +
+      UI.escaparHtml(Util.formatoMoneda(pedidoCalc.totalPedido)) + '</strong></div>' +
+      '<p class="ticket-pago">Forma de pago: ' + UI.escaparHtml(UI.etiqueta('pago', estado.metodoPago)) + '</p>';
+  }
+
+  /**
+   * Paso 5: resumen en forma de ticket para revisar lo capturado antes de confirmar.
+   * Orden del ticket: tienda → datos de la visita → productos → total.
+   */
   function pintarResumenFinal() {
     const tienda = estado.tiendaSeleccionada;
     const registro = estado.registroVisita;
     if (!tienda || !registro) { return; }
     const pedidoCalc = calcularPedidoActual();
-    const filas = [
-      filaResumen('Tienda', UI.escaparHtml(tienda.nombreTienda)),
-      filaResumen('Ubicación', textoUbicacionResumen(registro)),
-      filaResumen('Pedido', textoPedidoResumen(pedidoCalc))
-    ];
-    if (pedidoCalc.items.length > 0) {
-      filas.push(filaResumen('Total', UI.escaparHtml(Util.formatoMoneda(pedidoCalc.totalPedido))));
-      filas.push(filaResumen('Forma de pago', UI.escaparHtml(UI.etiqueta('pago', estado.metodoPago))));
-    }
-    filas.push(filaResumen('Exhibidor', textoExhibidorResumen(estado.anaquel)));
-    $('#vis-resumen-final').innerHTML = filas.join('');
+    $('#vis-resumen-final').innerHTML =
+      '<div class="ticket-encabezado"><strong>' + UI.escaparHtml(tienda.nombreTienda) + '</strong>' +
+        '<small>' + UI.escaparHtml(tienda.direccion || '') + '</small></div>' +
+      '<dl class="ticket-datos">' +
+        filaTicket('Ubicación', textoUbicacionResumen(registro)) +
+        filaTicket('Exhibidor', textoExhibidorResumen(estado.anaquel)) +
+      '</dl>' +
+      htmlProductosTicket(pedidoCalc) +
+      htmlTotalTicket(pedidoCalc);
   }
 
   function revalidarYPintarResumen() {
