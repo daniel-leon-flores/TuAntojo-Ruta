@@ -5,13 +5,16 @@
  *            cualquier dispositivo (no hay sesiones: todos ven todo), permitir reintentar o eliminar visitas
  *            NO sincronizadas y purgar el historial sincronizado (RN-07 en la UI).
  *            Todos los textos están en lenguaje cotidiano: la persona usuaria no ve términos técnicos.
- * Requisitos que cubre: 5.C (bitácora del Outbox), RN-07 (candado en sincronizadas), Problema 4
+ * Requisitos que cubre: 5.C (bitácora del Outbox), RN-07 (candado en sincronizadas), Problema 4,
+ *                       Problema 2 y RN-05 (ver la foto del exhibidor de cada visita)
  */
 (function (raiz) {
   'use strict';
 
   const ESTADOS = raiz.DB.ESTADOS_SYNC;
   const FILTRO_TODOS = 'todos';
+  // Valores de `data-accion` de los botones de cada tarjeta.
+  const ACCIONES = { REINTENTAR: 'reintentar', ELIMINAR: 'eliminar', VER_FOTO: 'ver-foto' };
 
   let contenedor = null;
   let cancelarSuscripcion = null;
@@ -40,10 +43,33 @@
   function botonesDeAccion(resumen) {
     if (resumen.estatusSync === ESTADOS.SINCRONIZADO) { return ''; }
     return '<div class="acciones">' +
-      '<button class="boton boton-secundario" type="button" data-accion="reintentar" data-id="' +
+      '<button class="boton boton-secundario" type="button" data-accion="' + ACCIONES.REINTENTAR + '" data-id="' +
         raiz.UI.escaparHtml(resumen.idVisita) + '">' + raiz.Iconos.html('reintentar') + ' Intentar de nuevo</button>' +
-      '<button class="boton boton-peligro" type="button" data-accion="eliminar" data-id="' +
+      '<button class="boton boton-peligro" type="button" data-accion="' + ACCIONES.ELIMINAR + '" data-id="' +
         raiz.UI.escaparHtml(resumen.idVisita) + '">' + raiz.Iconos.html('eliminar') + ' Eliminar</button></div>';
+  }
+
+  /** Texto del botón de la foto según si está abierta o cerrada. */
+  function textoBotonFoto(abierta) {
+    const texto = abierta ? ' Ocultar foto del exhibidor' : ' Ver foto del exhibidor';
+    return raiz.Iconos.html('imagen') + texto;
+  }
+
+  /**
+   * Botón para ver la foto y el espacio (oculto) donde se pinta. Aparece en toda visita que tenga foto:
+   * la obligatoria de RN-05 (exhibidor vacío o invadido) y la opcional de un exhibidor en buen estado.
+   * Una visita sin foto no muestra el botón (no hay nada que ver).
+   * DEFENSA: no se carga la foto al pintar la lista; solo al pulsar el botón, para no leer ni descargar
+   * todas las fotos (pesan decenas de KB cada una) cuando la persona solo quiere ver la lista.
+   * Ver la foto no la modifica, por eso el botón también aparece en visitas enviadas (RN-07 sigue intacta).
+   */
+  function seccionFoto(resumen) {
+    if (!resumen.tieneFoto) { return ''; }
+    const idVisita = raiz.UI.escaparHtml(resumen.idVisita);
+    return '<div class="bit-foto">' +
+      '<button class="boton boton-secundario" type="button" aria-expanded="false" data-accion="' +
+        ACCIONES.VER_FOTO + '" data-id="' + idVisita + '">' + textoBotonFoto(false) + '</button>' +
+      '<div class="bit-foto-contenido" hidden></div></div>';
   }
 
   /** Arma una tarjeta a partir del resumen SIN foto que guarda `DB.encolarVisita`. */
@@ -64,7 +90,7 @@
     if (resumen.ultimoError) {
       partes.push('<dt>Problema</dt><dd>' + raiz.UI.escaparHtml(resumen.ultimoError) + '</dd>');
     }
-    partes.push('</dl>', botonesDeAccion(resumen), '</article>');
+    partes.push('</dl>', seccionFoto(resumen), botonesDeAccion(resumen), '</article>');
     return partes.join('');
   }
 
@@ -211,14 +237,84 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Foto del exhibidor (solo lectura)
+  // ---------------------------------------------------------------------------
+
+  /** Saca la foto de una visita completa; null si no tiene una imagen válida. */
+  function fotoDeVisita(visita) {
+    const anaquel = (visita && visita.observacionesAnaquel) || {};
+    const foto = anaquel.evidenciaFotoBase64;
+    if (typeof foto === 'string' && foto.indexOf('data:image/') === 0) { return foto; }
+    return null;
+  }
+
+  /**
+   * Busca la foto primero en el teléfono (outbox_visitas, funciona sin internet) y, si ya no está
+   * (se borró el historial enviado o la visita es de otro dispositivo), la pide a la oficina.
+   * DEFENSA: `bitacora_local` no guarda fotos (es un resumen ligero); la foto vive en el outbox o en el servidor.
+   * @param {string} idVisita
+   * @returns {Promise<string|null>} la foto en base64 o null si no se encontró
+   */
+  function buscarFoto(idVisita) {
+    return raiz.DB.obtener(raiz.DB.STORES.OUTBOX, idVisita)
+      .then(function (visitaLocal) {
+        const fotoLocal = fotoDeVisita(visitaLocal);
+        if (fotoLocal) { return fotoLocal; }
+        return raiz.HistorialServidor.pedirVisita(idVisita).then(fotoDeVisita);
+      });
+  }
+
+  /** Nombre de la tienda de una visita visible, para el texto alternativo de la foto. */
+  function nombreTiendaDe(idVisita) {
+    const resumen = resumenesVisibles.filter(function (actual) { return actual.idVisita === idVisita; })[0];
+    if (!resumen) { return 'la tienda'; }
+    return resumen.nombreTienda || resumen.idTienda;
+  }
+
+  /** Pinta la foto encontrada o un mensaje que explica por qué no se puede ver. */
+  function pintarFoto(caja, foto, idVisita) {
+    if (foto) {
+      caja.innerHTML = '<img class="bit-foto-imagen" src="' + raiz.UI.escaparHtml(foto) +
+        '" alt="Foto del exhibidor de ' + raiz.UI.escaparHtml(nombreTiendaDe(idVisita)) + '">';
+      caja.setAttribute('data-cargada', 'si');
+      return;
+    }
+    const mensaje = raiz.navigator.onLine === false
+      ? 'Sin conexión: la foto está guardada en la oficina. Vuelve a intentarlo con internet.'
+      : 'No se encontró la foto de esta visita.';
+    caja.innerHTML = '<p class="alerta alerta-aviso">' + mensaje + '</p>';
+  }
+
+  /** Abre o cierra la foto de una tarjeta. Solo la busca la primera vez que se abre. */
+  function alternarFoto(boton, idVisita) {
+    const caja = boton.parentNode.querySelector('.bit-foto-contenido');
+    const abrir = caja.hidden;
+    caja.hidden = !abrir;
+    boton.setAttribute('aria-expanded', String(abrir));
+    boton.innerHTML = textoBotonFoto(abrir);
+    if (!abrir || caja.getAttribute('data-cargada') === 'si') { return; }
+
+    caja.innerHTML = '<p class="vista-subtitulo">Buscando la foto…</p>';
+    buscarFoto(idVisita)
+      .then(function (foto) { pintarFoto(caja, foto, idVisita); })
+      .catch(function (error) {
+        console.error('[BITACORA] No se pudo leer la foto:', error.message);
+        caja.innerHTML = '<p class="alerta alerta-error">No se pudo mostrar la foto. Intenta de nuevo.</p>';
+      });
+  }
+
   function alClicLista(evento) {
     const boton = evento.target.closest('button[data-accion]');
     if (!boton || !contenedor) { return; }
     const idVisita = boton.getAttribute('data-id');
-    if (boton.getAttribute('data-accion') === 'reintentar') {
+    const accion = boton.getAttribute('data-accion');
+    if (accion === ACCIONES.REINTENTAR) {
       reintentar(idVisita);
-    } else {
+    } else if (accion === ACCIONES.ELIMINAR) {
       eliminar(idVisita);
+    } else if (accion === ACCIONES.VER_FOTO) {
+      alternarFoto(boton, idVisita);
     }
   }
 
