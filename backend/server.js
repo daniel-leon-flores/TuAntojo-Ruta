@@ -1,15 +1,17 @@
 /**
  * Módulo: Backend REST de TuAntojo Ruta
  * Responsable: Equipo (Fase 0) – la revalidación de reglas la conecta el Integrante 4 (Fase 3)
- * Propósito: API REST ligera, SIN dependencias (solo módulos nativos de Node):
- *            catálogos, recepción idempotente de visitas, historial y consolidado por SKU.
+ * Propósito: API REST ligera en Node nativo. Su única dependencia es el paquete `pg`: los datos viven en
+ *            PostgreSQL (db/conexion.js y db/repositorio.js): catálogos con imágenes, recepción
+ *            idempotente de visitas con revalidación de reglas, historial y consolidado por SKU.
  * Requisitos que cubre: Sección 2 del enunciado (backend REST propio), 4.C (POST del Outbox),
  *                       Problema 4 (visibilidad del almacén), prevención de duplicados (idempotencia)
  *
  * Endpoints:
  *   GET  /api/salud
  *   GET  /api/establecimientos
- *   GET  /api/productos
+ *   GET  /api/productos                   → incluye imagenUrl (apunta a /api/imagenes/:sku)
+ *   GET  /api/imagenes/:sku               → imagen del producto guardada en PostgreSQL
  *   POST /api/visitas                     → 201 creada | 200 { duplicado: true } | 422 { errores } | 400
  *   GET  /api/visitas?fecha=AAAA-MM-DD    → lista SIN fotos
  *   GET  /api/visitas/:idVisita           → visita completa CON foto
@@ -17,10 +19,12 @@
  */
 'use strict';
 
+require('./cargar-entorno');
 const http = require('http');
-const fs = require('fs');
-const path = require('path');
 const URL = require('url').URL;
+const baseDatos = require('./db/conexion');
+const Repositorio = require('./db/repositorio');
+const Siembra = require('./db/sembrar');
 
 // ---------------------------------------------------------------------------
 // Configuración (por variables de entorno en el servicio de hosting)
@@ -28,9 +32,8 @@ const URL = require('url').URL;
 const PUERTO = Number(process.env.PORT) || 3000;
 const LIMITE_CUERPO_BYTES = 6 * 1024 * 1024; // ~6 MB: alcanza para una foto JPEG en base64
 const ZONA_HORARIA = 'America/Mexico_City';
-const DIR_DATOS = process.env.DATA_DIR || path.join(__dirname, 'data');
-const RUTA_SEMILLA = path.join(__dirname, 'data', 'seed.json');
-const RUTA_DB = path.join(DIR_DATOS, 'db.json');
+const SEMBRAR_AL_ARRANCAR = process.env.SEMBRAR_AL_ARRANCAR === 'true';
+const CACHE_IMAGENES_SEGUNDOS = 3600;
 
 // Orígenes que pueden llamar a la API desde el navegador (CORS).
 // En el hosting: ORIGENES_PERMITIDOS=https://<usuario>.github.io   (sin la ruta del repo)
@@ -61,106 +64,60 @@ try {
   Reglas = null;
 }
 
-// Diccionario sku → producto, armado una sola vez al cargar `seed.json`.
-let productosPorSku = {};
+/** Rechazo cuando la tienda de la visita no está en el catálogo de PostgreSQL (RN-01). */
+function resultadoTiendaInexistente(visita) {
+  return {
+    valida: false,
+    visita: visita,
+    errores: [{ regla: 'RN-01', campo: 'idTienda',
+      mensaje: 'La tienda ' + visita.idTienda + ' no existe en la lista de TuAntojo.' }]
+  };
+}
 
 /**
- * Revalida una visita del lado servidor (nunca se confía en lo que manda el cliente).
- * DEFENSA: recalcula precios desde el catálogo del servidor, ignora precioAplicado / subtotal /
- * totalPedido enviados y ejecuta validarVisita. Si las reglas rechazan → 422 con la lista.
- * @param {Object} visita documento recibido en el POST
- * @returns {{valida: boolean, errores: Array<{regla, campo, mensaje}>, visita: Object}}
+ * Reescribe `pedido` con los valores RECALCULADOS para que lo que se guarda coincida con lo que dicen
+ * las reglas (no con lo que envió el cliente).
  */
-function revalidarVisita(visita) {
-  const errores = [];
-  const tienda = estado.establecimientos.filter(function (t) { return t.idTienda === visita.idTienda; })[0];
-  if (!tienda) {
-    errores.push({ regla: 'RN-01', campo: 'idTienda',
-      mensaje: 'La tienda ' + visita.idTienda + ' no existe en la lista de TuAntojo.' });
-    return { valida: false, errores: errores, visita: visita };
-  }
-
-  if (!Reglas || typeof Reglas.validarVisita !== 'function') {
-    // Caída grave: el servidor no debería arrancar sin reglas. Se reporta como 500 lógico.
-    errores.push({ regla: 'RN-01', campo: 'servidor',
-      mensaje: 'Reglas de negocio no disponibles en el servidor.' });
-    return { valida: false, errores: errores, visita: visita };
-  }
-
-  const resultado = Reglas.validarVisita(visita, tienda, productosPorSku);
-  // Reescribimos `pedido` con los valores RECALCULADOS para que lo que se guarda coincida con lo
-  // que dicen las reglas (no con lo que envió el cliente).
-  if (visita.pedido && resultado.pedidoRecalculado) {
-    const items = resultado.pedidoRecalculado.items.map(function (partida) {
-      return {
-        sku: partida.sku,
-        cantidad: partida.cantidad,
-        tipoPrecio: partida.tipoPrecio,
-        precioAplicado: partida.precioAplicado,
-        subtotal: partida.subtotal
-      };
-    });
-    visita.pedido = Object.assign({}, visita.pedido, {
-      items: items,
-      totalPedido: resultado.pedidoRecalculado.totalPedido
-    });
-  }
-  return { valida: resultado.valida, errores: resultado.errores, visita: visita };
-}
-
-// ---------------------------------------------------------------------------
-// Estado en memoria + persistencia en JSON
-// ---------------------------------------------------------------------------
-// Los catálogos se leen SIEMPRE de seed.json (así basta editarlo y reiniciar).
-// db.json solo guarda las visitas recibidas.
-const estado = {
-  establecimientos: [],
-  productos: [],
-  visitas: [],
-  visitasPorId: {}
-};
-
-function cargarDatos() {
-  const semilla = JSON.parse(fs.readFileSync(RUTA_SEMILLA, 'utf8'));
-  estado.establecimientos = semilla.establecimientos || [];
-  estado.productos = semilla.productos || [];
-
-  if (!fs.existsSync(DIR_DATOS)) {
-    fs.mkdirSync(DIR_DATOS, { recursive: true });
-  }
-  if (fs.existsSync(RUTA_DB)) {
-    const guardado = JSON.parse(fs.readFileSync(RUTA_DB, 'utf8'));
-    estado.visitas = guardado.visitas || [];
-  }
-  estado.visitasPorId = {};
-  estado.visitas.forEach(function (v) { estado.visitasPorId[v.idVisita] = v; });
-
-  // Índice sku → producto para revalidar precios sin recorrer el arreglo en cada POST.
-  productosPorSku = {};
-  estado.productos.forEach(function (p) { productosPorSku[p.sku] = p; });
-}
-
-/** Escritura atómica: primero a un archivo temporal y luego rename (nunca queda un JSON a medias). */
-function escribirAtomico() {
-  return new Promise(function (resolve, reject) {
-    const temporal = RUTA_DB + '.tmp';
-    const contenido = JSON.stringify({ visitas: estado.visitas }, null, 2);
-    fs.writeFile(temporal, contenido, 'utf8', function (errorEscritura) {
-      if (errorEscritura) { return reject(errorEscritura); }
-      fs.rename(temporal, RUTA_DB, function (errorRenombrar) {
-        if (errorRenombrar) { return reject(errorRenombrar); }
-        resolve();
-      });
-    });
+function aplicarPedidoRecalculado(visita, pedidoRecalculado) {
+  if (!visita.pedido || !pedidoRecalculado) { return; }
+  const items = pedidoRecalculado.items.map(function (partida) {
+    return {
+      sku: partida.sku,
+      cantidad: partida.cantidad,
+      tipoPrecio: partida.tipoPrecio,
+      precioAplicado: partida.precioAplicado,
+      subtotal: partida.subtotal
+    };
+  });
+  visita.pedido = Object.assign({}, visita.pedido, {
+    items: items,
+    totalPedido: pedidoRecalculado.totalPedido
   });
 }
 
-// Cola de escrituras: cada persistencia espera a la anterior (evita dos escrituras simultáneas).
-let colaEscritura = Promise.resolve();
-function persistir() {
-  colaEscritura = colaEscritura.catch(function () { /* un fallo previo no bloquea la cola */ })
-    .then(escribirAtomico);
-  return colaEscritura;
+/**
+ * Revalida una visita del lado servidor (nunca se confía en lo que manda el cliente).
+ * DEFENSA: la tienda y los precios se leen de PostgreSQL, se recalculan las partidas ignorando
+ * precioAplicado / subtotal / totalPedido enviados y se ejecuta Reglas.validarVisita (el mismo archivo
+ * que usa la app). Si las reglas rechazan → 422 con la lista de errores.
+ * @param {Object} visita documento recibido en el POST
+ * @returns {Promise<{valida: boolean, errores: Array<{regla, campo, mensaje}>, visita: Object}>}
+ */
+function revalidarVisita(visita) {
+  if (!Reglas || typeof Reglas.validarVisita !== 'function') {
+    // Caída grave: el servidor no debería aceptar visitas sin reglas.
+    return Promise.resolve({ valida: false, visita: visita, errores: [{ regla: 'RN-01', campo: 'servidor',
+      mensaje: 'Reglas de negocio no disponibles en el servidor.' }] });
+  }
+  return Promise.all([Repositorio.obtenerEstablecimiento(visita.idTienda), Repositorio.obtenerProductosPorSku()])
+    .then(function (datos) {
+      const tienda = datos[0];
+      const productosPorSku = datos[1];
+      if (!tienda) { return resultadoTiendaInexistente(visita); }
+      const resultado = Reglas.validarVisita(visita, tienda, productosPorSku);
+      aplicarPedidoRecalculado(visita, resultado.pedidoRecalculado);
+      return { valida: resultado.valida, errores: resultado.errores, visita: visita };
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -225,33 +182,82 @@ function fechaValida(texto) {
   return /^\d{4}-\d{2}-\d{2}$/.test(texto || '');
 }
 
-/** Copia de la visita sin la foto (para listados ligeros). */
-function sinFoto(visita) {
-  const copia = JSON.parse(JSON.stringify(visita));
-  if (copia.observacionesAnaquel) {
-    copia.observacionesAnaquel.tieneFoto = Boolean(copia.observacionesAnaquel.evidenciaFotoBase64);
-    copia.observacionesAnaquel.evidenciaFotoBase64 = null;
-  }
-  return copia;
+function fechaIsoValida(texto) {
+  return typeof texto === 'string' && !isNaN(Date.parse(texto));
 }
 
-function visitasDelDia(fecha) {
-  return estado.visitas.filter(function (v) {
-    return !fecha || diaMX(v.fechaCreacion) === fecha;
-  });
+function crearErrorHttp(estadoHttp, mensaje) {
+  const error = new Error(mensaje);
+  error.estadoHttp = estadoHttp;
+  return error;
+}
+
+/** Los errores esperados (400, 413…) se explican al cliente; los inesperados solo se registran en consola. */
+function responderError(res, error) {
+  if (error.estadoHttp) {
+    return responderJson(res, error.estadoHttp, { error: error.message });
+  }
+  // Códigos SQLSTATE de la clase 22 = "data exception" (ej. fecha 2026-02-31): es culpa del dato enviado, no del servidor.
+  if (error.code && String(error.code).indexOf('22') === 0) {
+    return responderJson(res, 400, { error: 'Algún dato tiene un formato inválido' });
+  }
+  console.error('[DB] Error inesperado:', error);
+  responderJson(res, 500, { error: 'Error interno del servidor' });
+}
+
+/** Resuelve la promesa con los datos y los envía como JSON 200; cualquier fallo → responderError. */
+function responderConsulta(res, promesa) {
+  return promesa
+    .then(function (datos) { responderJson(res, 200, datos); })
+    .catch(function (error) { responderError(res, error); });
+}
+
+/** Dirección pública del backend (para armar imagenUrl). URL_PUBLICA la fuerza si hace falta. */
+function urlPublica(req) {
+  if (process.env.URL_PUBLICA) { return process.env.URL_PUBLICA.replace(/\/+$/, ''); }
+  const protocolo = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  return protocolo + '://' + req.headers.host;
 }
 
 // ---------------------------------------------------------------------------
 // Manejadores de cada endpoint
 // ---------------------------------------------------------------------------
 function getSalud(req, res) {
-  responderJson(res, 200, {
-    ok: true,
-    servicio: 'tuantojo-ruta-api',
-    hora: new Date().toISOString(),
-    visitasRegistradas: estado.visitas.length,
-    reglasConectadas: Boolean(Reglas && typeof Reglas.validarVisita === 'function')
-  });
+  return Repositorio.contarVisitas()
+    .then(function (total) {
+      responderJson(res, 200, {
+        ok: true,
+        servicio: 'tuantojo-ruta-api',
+        hora: new Date().toISOString(),
+        baseDatos: 'conectada',
+        visitasRegistradas: total,
+        reglasConectadas: Boolean(Reglas && typeof Reglas.validarVisita === 'function')
+      });
+    })
+    .catch(function (error) {
+      console.error('[DB] /api/salud:', error.message);
+      responderJson(res, 503, { ok: false, servicio: 'tuantojo-ruta-api', baseDatos: 'sin conexión' });
+    });
+}
+
+function getProductos(req, res) {
+  return responderConsulta(res, Repositorio.obtenerProductos(urlPublica(req)));
+}
+
+function getImagen(req, res, sku) {
+  return Repositorio.obtenerImagen(sku)
+    .then(function (imagen) {
+      if (!imagen) { throw crearErrorHttp(404, 'Imagen no encontrada'); }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', imagen.tipo);
+      res.setHeader('Content-Length', imagen.datos.length);
+      res.setHeader('Cache-Control', 'public, max-age=' + CACHE_IMAGENES_SEGUNDOS);
+      // Un SVG puede traer scripts: estas cabeceras impiden que se ejecuten si alguien abre la URL directo.
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+      res.end(imagen.datos);
+    })
+    .catch(function (error) { responderError(res, error); });
 }
 
 function getVisitas(req, res, parametros) {
@@ -259,29 +265,25 @@ function getVisitas(req, res, parametros) {
   if (fecha && !fechaValida(fecha)) {
     return responderJson(res, 400, { error: 'Parámetro fecha inválido (usa AAAA-MM-DD)' });
   }
-  responderJson(res, 200, visitasDelDia(fecha).map(sinFoto));
+  return responderConsulta(res, Repositorio.listarVisitas(fecha));
 }
 
 function getVisitaPorId(req, res, idVisita) {
-  const visita = estado.visitasPorId[idVisita];
-  if (!visita) {
-    return responderJson(res, 404, { error: 'Visita no encontrada' });
-  }
-  responderJson(res, 200, visita);
+  return Repositorio.obtenerVisita(idVisita)
+    .then(function (visita) {
+      if (!visita) { throw crearErrorHttp(404, 'Visita no encontrada'); }
+      responderJson(res, 200, visita);
+    })
+    .catch(function (error) { responderError(res, error); });
 }
 
-function getConsolidado(req, res, parametros) {
-  const fecha = parametros.get('fecha') || diaMX(new Date().toISOString());
-  if (!fechaValida(fecha)) {
-    return responderJson(res, 400, { error: 'Parámetro fecha inválido (usa AAAA-MM-DD)' });
-  }
+/** Suma cantidades y montos por SKU a partir de las partidas de todos los pedidos del día. */
+function sumarPorSku(listasDeItems, nombresPorSku) {
   const porSku = {};
-  visitasDelDia(fecha).forEach(function (visita) {
-    if (!visita.pedido || !Array.isArray(visita.pedido.items)) { return; }
-    visita.pedido.items.forEach(function (item) {
+  listasDeItems.forEach(function (items) {
+    items.forEach(function (item) {
       if (!porSku[item.sku]) {
-        const producto = estado.productos.filter(function (p) { return p.sku === item.sku; })[0];
-        porSku[item.sku] = { sku: item.sku, nombre: producto ? producto.nombre : item.sku,
+        porSku[item.sku] = { sku: item.sku, nombre: nombresPorSku[item.sku] || item.sku,
           cantidadTotal: 0, montoTotal: 0, pedidos: 0 };
       }
       porSku[item.sku].cantidadTotal += Number(item.cantidad) || 0;
@@ -291,56 +293,77 @@ function getConsolidado(req, res, parametros) {
       porSku[item.sku].pedidos += 1;
     });
   });
-  const lista = Object.keys(porSku).sort().map(function (sku) { return porSku[sku]; });
-  responderJson(res, 200, { fecha: fecha, productos: lista });
+  return Object.keys(porSku).sort().map(function (sku) { return porSku[sku]; });
 }
 
-function postVisita(req, res) {
-  return leerCuerpo(req).then(function (texto) {
-    let visita;
-    try {
-      visita = JSON.parse(texto);
-    } catch (e) {
-      return responderJson(res, 400, { error: 'JSON inválido' });
-    }
-    if (!visita || typeof visita.idVisita !== 'string' || typeof visita.idTienda !== 'string') {
-      return responderJson(res, 400, { error: 'Faltan idVisita o idTienda' });
-    }
+function getConsolidado(req, res, parametros) {
+  const fecha = parametros.get('fecha') || diaMX(new Date().toISOString());
+  if (!fechaValida(fecha)) {
+    return responderJson(res, 400, { error: 'Parámetro fecha inválido (usa AAAA-MM-DD)' });
+  }
+  const consolidado = Promise.all([Repositorio.obtenerItemsDelDia(fecha), Repositorio.obtenerNombresPorSku()])
+    .then(function (resultados) {
+      return { fecha: fecha, productos: sumarPorSku(resultados[0], resultados[1]) };
+    });
+  return responderConsulta(res, consolidado);
+}
 
-    // IDEMPOTENCIA (capa 4 contra duplicados): si ya existe, se responde éxito sin volver a guardar.
-    // La revisión y la inserción ocurren en el mismo turno del event loop (sin promesas de por medio),
-    // así dos POST simultáneos con el mismo idVisita no pueden guardarse dos veces.
-    if (estado.visitasPorId[visita.idVisita]) {
-      return responderJson(res, 200, { ok: true, duplicado: true, idVisita: visita.idVisita });
-    }
+/** Convierte el cuerpo del POST en objeto visita o lanza un error 400 con un mensaje claro. */
+function leerVisitaDelCuerpo(texto) {
+  let visita;
+  try {
+    visita = JSON.parse(texto);
+  } catch (e) {
+    throw crearErrorHttp(400, 'JSON inválido');
+  }
+  if (!visita || typeof visita.idVisita !== 'string' || typeof visita.idTienda !== 'string') {
+    throw crearErrorHttp(400, 'Faltan idVisita o idTienda');
+  }
+  if (!fechaIsoValida(visita.fechaCreacion)) {
+    throw crearErrorHttp(400, 'fechaCreacion inválida (usa formato ISO 8601)');
+  }
+  return visita;
+}
 
-    const resultado = revalidarVisita(visita);
+function responderDuplicado(res, idVisita) {
+  responderJson(res, 200, { ok: true, duplicado: true, idVisita: idVisita });
+}
+
+/** Marca la visita como sincronizada y la guarda; si otro POST ya la guardó, responde "duplicado". */
+function guardarVisitaValida(res, visita) {
+  const ahora = new Date().toISOString();
+  visita.estatusSync = 'sincronizado';
+  visita.sincronizadoEn = ahora;
+  visita.recibidoEn = ahora;
+  if (visita.registroVisita) { visita.registroVisita.estatusSync = 'sincronizado'; }
+
+  return Repositorio.guardarVisita(visita).then(function (creada) {
+    if (!creada) { return responderDuplicado(res, visita.idVisita); }
+    responderJson(res, 201, { ok: true, idVisita: visita.idVisita, recibidoEn: ahora });
+  });
+}
+
+function validarYGuardarVisita(res, visita) {
+  return revalidarVisita(visita).then(function (resultado) {
     if (!resultado.valida) {
       return responderJson(res, 422, { ok: false, errores: resultado.errores });
     }
-
-    const ahora = new Date().toISOString();
-    const guardada = resultado.visita;
-    guardada.estatusSync = 'sincronizado';
-    guardada.sincronizadoEn = ahora;
-    guardada.recibidoEn = ahora;
-    if (guardada.registroVisita) { guardada.registroVisita.estatusSync = 'sincronizado'; }
-
-    estado.visitas.push(guardada);
-    estado.visitasPorId[guardada.idVisita] = guardada;
-
-    return persistir().then(function () {
-      responderJson(res, 201, { ok: true, idVisita: guardada.idVisita, recibidoEn: ahora });
-    }, function (error) {
-      // Si no se pudo escribir, se deshace en memoria para que el cliente reintente.
-      estado.visitas = estado.visitas.filter(function (v) { return v.idVisita !== guardada.idVisita; });
-      delete estado.visitasPorId[guardada.idVisita];
-      console.error('Error al persistir:', error);
-      responderJson(res, 500, { error: 'No se pudo guardar la visita' });
-    });
-  }).catch(function (error) {
-    responderJson(res, error.estadoHttp || 500, { error: error.message });
+    return guardarVisitaValida(res, resultado.visita);
   });
+}
+
+function postVisita(req, res) {
+  return leerCuerpo(req)
+    .then(function (texto) {
+      const visita = leerVisitaDelCuerpo(texto);
+      // IDEMPOTENCIA (capa 4 contra duplicados): un reenvío responde éxito sin volver a guardar.
+      // Además, PostgreSQL lo garantiza con la llave primaria (ver Repositorio.guardarVisita).
+      return Repositorio.existeVisita(visita.idVisita).then(function (existe) {
+        if (existe) { return responderDuplicado(res, visita.idVisita); }
+        return validarYGuardarVisita(res, visita);
+      });
+    })
+    .catch(function (error) { responderError(res, error); });
 }
 
 // ---------------------------------------------------------------------------
@@ -360,14 +383,16 @@ function manejarSolicitud(req, res) {
   const url = new URL(req.url, 'http://localhost');
   const ruta = url.pathname.replace(/\/+$/, '') || '/';
   const coincideVisita = ruta.match(/^\/api\/visitas\/([A-Za-z0-9-]+)$/);
+  const coincideImagen = ruta.match(/^\/api\/imagenes\/([A-Za-z0-9-]+)$/);
 
   try {
     if (req.method === 'GET' && (ruta === '/' || ruta === '/api')) {
       return responderJson(res, 200, { servicio: 'tuantojo-ruta-api', salud: './api/salud' });
     }
     if (req.method === 'GET' && ruta === '/api/salud') { return getSalud(req, res); }
-    if (req.method === 'GET' && ruta === '/api/establecimientos') { return responderJson(res, 200, estado.establecimientos); }
-    if (req.method === 'GET' && ruta === '/api/productos') { return responderJson(res, 200, estado.productos); }
+    if (req.method === 'GET' && ruta === '/api/establecimientos') { return responderConsulta(res, Repositorio.obtenerEstablecimientos()); }
+    if (req.method === 'GET' && ruta === '/api/productos') { return getProductos(req, res); }
+    if (req.method === 'GET' && coincideImagen) { return getImagen(req, res, coincideImagen[1]); }
     if (req.method === 'GET' && ruta === '/api/visitas') { return getVisitas(req, res, url.searchParams); }
     if (req.method === 'GET' && coincideVisita) { return getVisitaPorId(req, res, coincideVisita[1]); }
     if (req.method === 'GET' && ruta === '/api/consolidado') { return getConsolidado(req, res, url.searchParams); }
@@ -380,15 +405,30 @@ function manejarSolicitud(req, res) {
 }
 
 // ---------------------------------------------------------------------------
-// Arranque
+// Arranque: primero se prepara la base de datos y solo entonces se abre el puerto
 // ---------------------------------------------------------------------------
-cargarDatos();
-http.createServer(manejarSolicitud).listen(PUERTO, function () {
-  console.log('TuAntojo Ruta API escuchando en http://localhost:' + PUERTO);
-  console.log('  Catálogo: ' + estado.establecimientos.length + ' tiendas, ' + estado.productos.length + ' productos');
-  console.log('  Visitas guardadas: ' + estado.visitas.length + '  (' + RUTA_DB + ')');
-  console.log('  Reglas de negocio: ' + (Reglas ? 'conectadas' : 'NO encontradas: toda visita se rechaza con 422'));
-  console.log('  Umbrales (js/config.js): geocerca ' + CONFIG.RADIO_GEOCERCA_M + ' m, precisión ' +
-    CONFIG.PRECISION_MAX_M + ' m, mínimo de compra $' + CONFIG.MONTO_MINIMO_PEDIDO);
-  console.log('  Orígenes CORS: ' + ORIGENES_PERMITIDOS.join(', ') + ' + localhost');
-});
+function iniciarServidor() {
+  http.createServer(manejarSolicitud).listen(PUERTO, function () {
+    console.log('TuAntojo Ruta API escuchando en http://localhost:' + PUERTO);
+    console.log('  Reglas de negocio: ' + (Reglas ? 'conectadas' : 'NO encontradas: toda visita se rechaza con 422'));
+    console.log('  Umbrales (js/config.js): geocerca ' + CONFIG.RADIO_GEOCERCA_M + ' m, precisión ' +
+      CONFIG.PRECISION_MAX_M + ' m, mínimo de compra $' + CONFIG.MONTO_MINIMO_PEDIDO);
+    console.log('  Orígenes CORS: ' + ORIGENES_PERMITIDOS.join(', ') + ' + localhost');
+  });
+}
+
+Siembra.prepararBaseDeDatos(baseDatos, SEMBRAR_AL_ARRANCAR)
+  .then(function (resumen) {
+    if (resumen.sembrada) {
+      console.log('[SEED] Datos iniciales cargados: ' + resumen.establecimientos + ' tiendas, ' + resumen.productos + ' productos con imagen');
+    }
+    return Repositorio.contarVisitas();
+  })
+  .then(function (totalVisitas) {
+    console.log('[DB] PostgreSQL conectado. Visitas guardadas: ' + totalVisitas);
+    iniciarServidor();
+  })
+  .catch(function (error) {
+    console.error('[DB] No se pudo preparar la base de datos: ' + baseDatos.describirError(error));
+    process.exit(1);
+  });

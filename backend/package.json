@@ -1,14 +1,18 @@
 {
   "name": "tuantojo-ruta-api",
   "version": "1.0.0",
-  "description": "Backend REST de TuAntojo Ruta. Solo módulos nativos de Node, sin dependencias.",
+  "description": "Backend REST de TuAntojo Ruta con PostgreSQL. Única dependencia: pg.",
   "main": "server.js",
   "private": true,
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "sembrar": "node db/sembrar.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.12"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
 }

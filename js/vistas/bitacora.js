@@ -1,10 +1,11 @@
 /**
  * Módulo: Controlador de la vista Bitácora (self.Vistas.bitacora)
  * Responsable: Integrante 2 – Andrea Aquino – Motor de persistencia y patrón Outbox
- * Propósito: Mostrar el resumen ligero de `bitacora_local`, permitir reintentar o eliminar visitas
+ * Propósito: Mostrar el resumen ligero de `bitacora_local` MÁS las visitas que el servidor ya recibió de
+ *            cualquier dispositivo (no hay sesiones: todos ven todo), permitir reintentar o eliminar visitas
  *            NO sincronizadas y purgar el historial sincronizado (RN-07 en la UI).
  *            Todos los textos están en lenguaje cotidiano: la persona usuaria no ve términos técnicos.
- * Requisitos que cubre: 5.C (bitácora del Outbox), RN-07 (candado en sincronizadas)
+ * Requisitos que cubre: 5.C (bitácora del Outbox), RN-07 (candado en sincronizadas), Problema 4
  */
 (function (raiz) {
   'use strict';
@@ -15,6 +16,8 @@
   let contenedor = null;
   let cancelarSuscripcion = null;
   let resumenesVisibles = [];
+  let resumenesLocales = [];
+  let resumenesServidor = [];
 
   function $(selector) {
     return contenedor ? contenedor.querySelector(selector) : null;
@@ -90,14 +93,51 @@
       : '<p class="alerta alerta-info">Todavía no hay visitas aquí.</p>';
   }
 
-  /** Lee la bitácora local (nunca el servidor) y actualiza el contador de la barra superior. */
+  /** Las del teléfono mandan sobre las del servidor: traen el estatus real (por enviar, con problema). */
+  function combinarVisitas() {
+    return raiz.HistorialServidor.unirPorIdVisita(resumenesServidor, resumenesLocales);
+  }
+
+  /** Texto bajo el filtro: de dónde salen las visitas que se están viendo. */
+  function pintarFuente(texto) {
+    if (contenedor) { $('#bit-fuente').textContent = texto; }
+  }
+
+  /**
+   * Pide las visitas de todos los dispositivos y las muestra junto con las del teléfono.
+   * DEFENSA (offline-first): SIEMPRE se pregunta, incluso sin internet, porque el Service Worker responde con
+   * la última copia guardada (Network First). Solo si tampoco hay copia, la lista queda con lo del teléfono.
+   */
+  function traerVisitasDelServidor() {
+    return raiz.HistorialServidor.pedirVisitas()
+      .then(function (servidor) {
+        if (!contenedor) { return; }
+        if (!servidor.visitas) {
+          resumenesServidor = [];
+          pintarFuente(raiz.navigator.onLine === false
+            ? 'Sin conexión: solo se ven las visitas de este teléfono.'
+            : 'No se pudo consultar la oficina: solo se ven las visitas de este teléfono.');
+        } else {
+          resumenesServidor = servidor.visitas.map(raiz.HistorialServidor.resumirVisita);
+          pintarFuente('Se muestran las visitas de todos los dispositivos · Datos de: ' + servidor.descripcion + '.');
+        }
+        pintar(combinarVisitas());
+      });
+  }
+
+  /**
+   * Primero pinta lo del teléfono (aparece al instante) y después suma lo del servidor.
+   * También actualiza el contador de la barra superior.
+   */
   function refrescar() {
     if (!contenedor) { return Promise.resolve(); }
     return raiz.DB.obtenerTodos(raiz.DB.STORES.BITACORA)
       .then(function (resumenes) {
-        if (contenedor) { pintar(resumenes); }
+        resumenesLocales = resumenes;
+        if (contenedor) { pintar(combinarVisitas()); }
         return raiz.App.refrescarPendientes();
       })
+      .then(traerVisitasDelServidor)
       .catch(function (error) {
         console.error('[BITACORA] No se pudo leer la bitácora:', error.message);
         if (contenedor) {
@@ -158,8 +198,8 @@
   function purgar() {
     return raiz.UI.confirmar({
       titulo: '¿Borrar el historial enviado?',
-      mensaje: 'Se borrarán de este teléfono todas las visitas que ya se enviaron. ' +
-        'Las que faltan por enviar no se tocan.',
+      mensaje: 'Se borrarán de este teléfono las visitas que ya se enviaron, para liberar espacio. ' +
+        'Siguen guardadas en la oficina y las seguirás viendo con internet. Las que faltan por enviar no se tocan.',
       textoAceptar: 'Borrar',
       peligro: true
     }).then(function (acepto) {
@@ -203,6 +243,8 @@
       if (cancelarSuscripcion) { cancelarSuscripcion(); }
       cancelarSuscripcion = null;
       resumenesVisibles = [];
+      resumenesLocales = [];
+      resumenesServidor = [];
       contenedor = null;
     }
   };

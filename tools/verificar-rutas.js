@@ -11,7 +11,7 @@
  *   4. manifest.json: campos obligatorios, íconos y capturas existen y su tamaño REAL (leído del PNG)
  *      coincide con el declarado; hay ícono maskable y capturas wide + narrow.
  *   5. Cada cadena './algo.ext' en el frontend (JS/HTML) apunta a un archivo existente.
- *   6. Cada imagenUrl de backend/data/seed.json existe.
+ *   6. El catálogo semilla tiene más de 30 productos (para demostrar el FIFO de imágenes).
  * Requisitos que cubre: 4.A, 4.B, Entregable 2 (sin errores 404 ni advertencias en DevTools)
  *
  * Uso: node tools/verificar-rutas.js   (sale con código 1 si encuentra problemas)
@@ -180,12 +180,9 @@ archivosFrontend.forEach(function (archivo) {
 });
 
 // ---------------------------------------------------------------------------
-// 6. Imágenes del catálogo semilla
+// 6. Catálogo semilla (las imágenes ya no están en el repo: las guarda PostgreSQL y las sirve /api/imagenes/:sku)
 // ---------------------------------------------------------------------------
 const semilla = JSON.parse(leer('backend/data/seed.json'));
-(semilla.productos || []).forEach(function (p) {
-  if (!existe(p.imagenUrl)) { error('seed.json: ' + p.sku + ' imagenUrl "' + p.imagenUrl + '" no existe'); }
-});
 if ((semilla.productos || []).length <= 30) {
   avisos.push('Hay ' + semilla.productos.length + ' productos: se necesitan más de 30 para demostrar el FIFO');
 }
@@ -198,4 +195,4 @@ if (errores.length) {
   process.exit(1);
 }
 console.log('✔ verificar-rutas: ' + precache.length + ' archivos en el precaché, todos existen; manifest e íconos correctos; ' +
-  (semilla.productos || []).length + ' imágenes de productos.');
+  (semilla.productos || []).length + ' productos en la semilla.');

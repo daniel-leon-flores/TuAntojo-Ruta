@@ -1,9 +1,10 @@
-# Datos generados por el backend en tiempo de ejecución (la semilla sí se versiona)
-backend/data/db.json
-backend/data/*.tmp
+# Secretos y configuración local del backend (cada quien tiene su propio .env; ver backend/.env.example)
+.env
+backend/.env
+
+# Imágenes locales de productos: no se suben (si faltan, la siembra genera un SVG por producto)
+backend/data/imagenes/
 
 node_modules/
 .DS_Store
 Thumbs.db
-.env
-imagenes/

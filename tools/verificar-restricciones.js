@@ -35,6 +35,10 @@ const CARPETAS_IGNORADAS = ['.git', 'node_modules'];
 // rutas de servidor como '/api/salud', etc. Las palabras clave prohibidas aplican igual.
 const CARPETAS_NODE = ['backend', 'tools', 'tests'];
 
+// EXCEPCIÓN autorizada por el equipo: el backend usa el paquete `pg` para hablar con PostgreSQL.
+// Es la ÚNICA dependencia npm permitida y solo en backend/package.json (el frontend sigue sin ninguna).
+const DEPENDENCIAS_PERMITIDAS = { 'backend/package.json': ['pg'] };
+
 const LIBRERIAS_PROHIBIDAS = [
   'react', 'angular', 'vue', 'svelte', 'jquery', 'workbox', 'dexie', 'pouchdb', 'idb',
   'localforage', 'chart.js', 'chartjs', 'bootstrap', 'tailwind', 'axios', 'lodash', 'moment'
@@ -188,15 +192,19 @@ function revisarLibrerias(linea) {
   return hallazgos;
 }
 
-/** Revisa que un package.json no declare dependencias. */
+/** Revisa que un package.json no declare dependencias (salvo las de la lista blanca de ese archivo). */
 function revisarPackageJson(rutaRelativa, contenido) {
   const hallazgos = [];
+  const permitidas = DEPENDENCIAS_PERMITIDAS[rutaRelativa] || [];
   try {
     const paquete = JSON.parse(contenido);
     ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].forEach(function (campo) {
-      if (paquete[campo] && Object.keys(paquete[campo]).length > 0) {
+      const noPermitidas = Object.keys(paquete[campo] || {}).filter(function (nombre) {
+        return permitidas.indexOf(nombre) === -1;
+      });
+      if (noPermitidas.length > 0) {
         hallazgos.push({ archivo: rutaRelativa, linea: 1, regla: 'dependencias-npm',
-          mensaje: 'package.json no debe declarar "' + campo + '"', fragmento: Object.keys(paquete[campo]).join(', ') });
+          mensaje: 'package.json no debe declarar "' + campo + '"', fragmento: noPermitidas.join(', ') });
       }
     });
   } catch (e) {
