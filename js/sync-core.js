@@ -2,9 +2,10 @@
  * Módulo: Núcleo de sincronización del Outbox (self.SyncCore)
  * Responsable: Integrante 2 – Andrea Aquino – Motor de persistencia y patrón Outbox
  * Propósito: Enviar las visitas `pendiente` al backend y actualizar su estatus en IndexedDB.
- *            Módulo COMPARTIDO: lo usa la página y, en la Fase 4, el Service Worker mediante
- *            importScripts(). NO registra el evento `sync` ni escucha `online`: eso pertenece
- *            al Integrante 3, que llamará a estas mismas funciones.
+ *            Módulo COMPARTIDO: lo usa la página y el Service Worker mediante importScripts().
+ *            NO registra el evento `sync` ni escucha `online`: eso pertenece al Integrante 3
+ *            (sw.js y js/sync-cliente.js), que llaman a estas mismas funciones. La Fase 4 agregó
+ *            aquí `procesarOutboxExclusivo` (candado compartido entre página y Service Worker).
  * Requisitos que cubre: 5.C (flujo Outbox: 2xx/duplicado → sincronizado, red/timeout/5xx →
  *                       pendiente con intento, 4xx → error), capas 3 y 4 anti-duplicados,
  *                       RN-07 (no se modifica lo ya sincronizado)
@@ -23,14 +24,12 @@
   }
 
   /** Convierte los errores del backend (422) en un mensaje legible para la bitácora. */
-  function mensajeDeErrores(datos, estadoHttp) {
+  function mensajeDeErrores(datos) {
     if (datos && Array.isArray(datos.errores) && datos.errores.length > 0) {
-      return datos.errores.map(function (error) {
-        return (error.regla ? '[' + error.regla + '] ' : '') + (error.mensaje || '');
-      }).join('; ');
+      return datos.errores.map(function (error) { return error.mensaje || ''; }).join(' ');
     }
-    if (datos && datos.error) { return String(datos.error); }
-    return 'El servidor rechazó la visita (HTTP ' + estadoHttp + ')';
+    // Los demás errores del backend (JSON inválido, ruta, etc.) son para el desarrollador: el usuario ve un texto general.
+    return 'La oficina no aceptó la visita.';
   }
 
   /** Clasifica la respuesta HTTP en uno de los tres estados del Outbox. */
@@ -38,7 +37,7 @@
     if (respuesta.status >= 500) {
       return Promise.resolve({
         estado: ESTADOS.PENDIENTE,
-        mensaje: 'El servidor no respondió correctamente (HTTP ' + respuesta.status + ')'
+        mensaje: 'La oficina no pudo recibir la visita por ahora.'
       });
     }
     return leerCuerpo(respuesta).then(function (datos) {
@@ -46,7 +45,7 @@
         // 201 creada o 200 { duplicado: true }: ambas cuentan como éxito (idempotencia del backend).
         return { estado: ESTADOS.SINCRONIZADO, duplicado: Boolean(datos && datos.duplicado) };
       }
-      return { estado: ESTADOS.ERROR, mensaje: mensajeDeErrores(datos, respuesta.status) };
+      return { estado: ESTADOS.ERROR, mensaje: mensajeDeErrores(datos) };
     });
   }
 
@@ -67,7 +66,7 @@
       .catch(function (error) {
         // Caída de red o timeout: NO es error de rechazo, la visita sigue en la cola.
         console.warn('[SYNC] Visita ' + visita.idVisita + ' no enviada:', error.message);
-        return { estado: ESTADOS.PENDIENTE, mensaje: error.message };
+        return { estado: ESTADOS.PENDIENTE, mensaje: 'No hay señal. Se volverá a intentar.' };
       });
   }
 
@@ -134,9 +133,54 @@
       });
   }
 
+  // ---------------------------------------------------------------------------
+  // Capa 2 contra duplicados: candado de exclusión mutua (Fase 4 – Integrante 3)
+  // ---------------------------------------------------------------------------
+
+  const NOMBRE_CANDADO = raiz.CONFIG ? raiz.CONFIG.SYNC_TAG : 'sync-visitas';
+  let sincronizandoEnEsteContexto = false; // bandera de respaldo cuando no existe navigator.locks
+
+  function hayWebLocks() {
+    return typeof raiz.navigator !== 'undefined' && raiz.navigator.locks &&
+      typeof raiz.navigator.locks.request === 'function';
+  }
+
+  /**
+   * Procesa el Outbox garantizando que NADIE más lo procese al mismo tiempo.
+   * DEFENSA: `navigator.locks` es compartido por TODAS las pestañas y por el Service Worker del
+   * mismo origen, así que el evento `sync` y el botón "Sincronizar ahora" no pueden enviar la misma
+   * visita a la vez. Si el navegador no tiene Web Locks (Safari antiguo) se usa una bandera en
+   * memoria, que protege al menos dentro de una misma pestaña.
+   * @param {{esperar?: boolean}} [opciones] `esperar: true` (Service Worker) espera su turno;
+   *        `false` (página, por defecto) se omite si ya hay otro procesando.
+   * @returns {Promise<{sincronizadas:number, pendientes:number, errores:number}|null>}
+   *          el resumen, o `null` si se omitió porque otro ya estaba procesando
+   */
+  function procesarOutboxExclusivo(opciones) {
+    const esperar = Boolean(opciones && opciones.esperar);
+
+    if (hayWebLocks()) {
+      return raiz.navigator.locks.request(NOMBRE_CANDADO, { ifAvailable: !esperar }, function (candado) {
+        if (!candado) { return null; }
+        return procesarOutbox();
+      });
+    }
+
+    if (sincronizandoEnEsteContexto) { return Promise.resolve(null); }
+    sincronizandoEnEsteContexto = true;
+    return procesarOutbox().then(function (resumen) {
+      sincronizandoEnEsteContexto = false;
+      return resumen;
+    }, function (error) {
+      sincronizandoEnEsteContexto = false;
+      throw error;
+    });
+  }
+
   raiz.SyncCore = {
     enviarVisita: enviarVisita,
-    procesarOutbox: procesarOutbox
+    procesarOutbox: procesarOutbox,
+    procesarOutboxExclusivo: procesarOutboxExclusivo
   };
 
   if (typeof module !== 'undefined' && module.exports) {

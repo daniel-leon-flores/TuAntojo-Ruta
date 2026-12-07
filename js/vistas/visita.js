@@ -1,13 +1,18 @@
 /**
  * Módulo: Controlador del asistente de visita (self.Vistas.visita)
- * Responsable: Integrante 4 – philarvz – Reglas de negocio y panel
- * Propósito: Implementa los pasos 1 (tienda), 3 (pedido con RN-03/RN-04) y 5 (resumen con checklist
- *            de RN) del asistente, y deja los pasos 2 (GPS) y 4 (cámara) como MARCADORES TEMPORALES
- *            etiquetados, listos para que el Integrante 3 los reemplace en la Fase 4.
- *            Todo el cálculo de precios, créditos y validaciones pasa por self.Reglas (módulo UMD),
- *            así no se duplica lógica entre vista, servidor y tests.
- * Requisitos que cubre: RN-01..RN-05 en la UI, mínimos de compra y stock,
- *                       Sección 6 de AGENTS.md (asistente), Fase 3 · entregable 4
+ * Responsable: Integrante 4 – philarvz – Reglas de negocio y panel (pasos 1, 3 y 5)
+ *              Integrante 3 – Hardware ético y sincronización (pasos 2 y 4, y el envío al cerrar)
+ * Propósito: Asistente de 5 pasos: 1) tienda, 2) evidencia de presencia (pre-permiso, GPS, Plan B),
+ *            3) pedido con RN-03/RN-04, 4) anaquel (pre-permiso, cámara, RN-05/RN-06) y 5) resumen con
+ *            checklist de RN y cierre. Todo el cálculo de precios, créditos y validaciones pasa por
+ *            self.Reglas (módulo UMD), así no se duplica lógica entre vista, servidor y tests.
+ *            Los sensores viven en self.Geo y self.Camara; el envío al cerrar, en self.SyncCliente.
+ * Requisitos que cubre: RN-01..RN-06 en la UI, mínimos de compra y stock, 5.C (flujo al cerrar),
+ *                       5.D (hardware ético), Sección 6 de AGENTS.md (asistente)
+ *
+ * DEFENSA (hardware ético): en este archivo, Geo.solicitar / Geo.mejorarPrecision y Camara.iniciar
+ * están SOLO dentro de `leerGps` y `abrirCamara`. Ambas se ejecutan únicamente como `alPermitir`
+ * de la tarjeta de pre-permiso, es decir, dentro del clic en "Permitir". Nada se enciende al cargar.
  */
 (function (raiz) {
   'use strict';
@@ -15,16 +20,34 @@
   const Reglas = raiz.Reglas;
   const UI = raiz.UI;
   const Util = raiz.Util;
+  const Iconos = raiz.Iconos;
+  const CONFIG = raiz.CONFIG;
 
-  // Constantes del ciclo RN (siguen el patrón del resto del proyecto: cadenas en un solo lugar).
-  const SIMULACION_EN_SITIO = 'en_sitio';
-  const SIMULACION_FUERA_RANGO = 'fuera_rango';
-  const SIMULACION_PLAN_B = 'plan_b';
-  const SIMULACION_LIMPIAR = 'limpiar';
+  // Modos del paso 2 (evidencia de presencia).
+  const MODO_GPS = {
+    INICIAL: 'inicial',      // se muestra la tarjeta de pre-permiso
+    BUSCANDO: 'buscando',    // leyendo el GPS
+    RESULTADO: 'resultado',  // hay lectura utilizable (en sitio / fuera de rango)
+    PLAN_B: 'plan_b'         // sin GPS confiable: justificación + código de tienda
+  };
 
-  // DEFENSA: Fase 3 entrega los pasos 2 y 4 como MARCADORES. El Integrante 3 los reemplaza en Fase 4.
-  const MARCA_FOTO_SIMULADA =
-    'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AL+AP//Z';
+  // Traducción del error de Geo a la justificación del Plan B (valores de AGENTS.md 3.3).
+  const JUSTIFICACION_POR_ERROR = {
+    PERMISO_DENEGADO: 'permiso_denegado',
+    NO_DISPONIBLE: 'sin_senal_gps',
+    TIEMPO_AGOTADO: 'tiempo_agotado'
+  };
+  const JUSTIFICACION_SIN_GPS = 'dispositivo_sin_gps';
+  const JUSTIFICACION_PRECISION = 'precision_insuficiente';
+  const JUSTIFICACION_RECHAZO = 'permiso_denegado';
+
+  // Color del distintivo según el resultado de la ubicación; el texto sale de UI.etiqueta('ubicacion', ...).
+  const CLASES_GEOCERCA = {
+    en_sitio: 'chip-ok',
+    fuera_rango: 'chip-aviso',
+    manual: 'chip-neutro'
+  };
+  const ETIQUETAS_TIPO_PRECIO = { unitario: 'Normal', mayoreo: 'Mayoreo' };
 
   // Estado interno del asistente (reset en cada montaje).
   let contenedor = null;
@@ -40,14 +63,16 @@
     return {
       tiendaSeleccionada: null,
       registroVisita: null,
+      // Paso 2: `lectura` guarda las coordenadas leídas para reevaluar la geocerca si cambia la tienda.
+      gps: { modo: MODO_GPS.INICIAL, lectura: null },
       partidas: [],         // [{ sku, cantidad }]
       metodoPago: Reglas.METODOS_PAGO.CONTADO,
       anaquel: {
-        estadoExhibidor: 'optimo',
+        estadoExhibidor: '',          // vacío a propósito: la persona debe elegirlo (RN-05)
         comentarios: '',
         requiereMantenimiento: false,
         evidenciaFotoBase64: null,
-        fotoSimulada: false
+        fotoInfo: null       // { anchoPx, altoPx, pesoKb } de la foto optimizada (RN-06)
       }
     };
   }
@@ -58,10 +83,10 @@
 
   const PASOS = [
     { clave: 'tienda',   titulo: '1 · Tienda' },
-    { clave: 'gps',      titulo: '2 · Presencia' },
+    { clave: 'gps',      titulo: '2 · Ubicación' },
     { clave: 'pedido',   titulo: '3 · Pedido' },
-    { clave: 'anaquel',  titulo: '4 · Anaquel' },
-    { clave: 'resumen',  titulo: '5 · Resumen' }
+    { clave: 'anaquel',  titulo: '4 · Exhibidor' },
+    { clave: 'resumen',  titulo: '5 · Cerrar' }
   ];
 
   function pintarProgreso() {
@@ -73,8 +98,8 @@
     const completados = { tienda: paso1, gps: paso2, pedido: paso3, anaquel: paso4, resumen: paso5 };
     $('#vis-progreso').innerHTML = PASOS.map(function (paso) {
       const clase = completados[paso.clave] ? 'paso paso-ok' : 'paso paso-pendiente';
-      return '<li class="' + clase + '"><span aria-hidden="true">' +
-        (completados[paso.clave] ? '✓' : '•') + '</span> ' + UI.escaparHtml(paso.titulo) + '</li>';
+      const icono = Iconos.html(completados[paso.clave] ? 'marca' : 'punto', { tamano: 14 });
+      return '<li class="' + clase + '">' + icono + ' ' + UI.escaparHtml(paso.titulo) + '</li>';
     }).join('');
   }
 
@@ -103,8 +128,8 @@
         (inactiva ? 'disabled aria-disabled="true"' : '') + '>' +
         '<strong>' + UI.escaparHtml(t.nombreTienda) + '</strong>' +
         '<small>' + UI.escaparHtml(t.idTienda) + ' · ' + UI.escaparHtml(t.propietario || '') +
-        (inactiva ? ' · <em>Inactiva</em>' : '') + '</small>' +
-        '<small>Límite de crédito: ' + Util.formatoMoneda(t.limiteCredito) + '</small>' +
+        (inactiva ? ' · <em>No disponible</em>' : '') + '</small>' +
+        '<small>Crédito: ' + Util.formatoMoneda(t.limiteCredito) + '</small>' +
         '</button></li>';
     }).join('');
   }
@@ -116,47 +141,124 @@
     const tienda = tiendas.filter(function (t) { return t.idTienda === idTienda; })[0];
     if (!tienda) { return; }
     estado.tiendaSeleccionada = tienda;
-    // Al cambiar de tienda el Plan B queda inválido; también el fuera_rango (distancia cambia).
-    estado.registroVisita = null;
     $('#vis-tienda-detalle').hidden = false;
     $('#vis-tienda-detalle').innerHTML =
       '<strong>' + UI.escaparHtml(tienda.nombreTienda) + '</strong><br>' +
       UI.escaparHtml(tienda.direccion || '') + '<br>' +
-      'Límite de crédito: ' + Util.formatoMoneda(tienda.limiteCredito);
+      'Crédito: ' + Util.formatoMoneda(tienda.limiteCredito);
     pintarListaTiendas();
-    pintarResumenGps();
+    alCambiarTienda();
     pintarAvisoCredito();
     revalidarYPintarResumen();
   }
 
   // ---------------------------------------------------------------------------
-  // Paso 2 · Evidencia de presencia (MARCADOR TEMPORAL – lo completa Fase 4)
+  // Paso 2 · Evidencia de presencia (Integrante 3): pre-permiso → GPS → resultado o Plan B
   // ---------------------------------------------------------------------------
 
-  function alternarCamposGps(tipo) {
-    $('#vis-fuera-rango').hidden = tipo !== SIMULACION_FUERA_RANGO;
-    $('#vis-plan-b').hidden = tipo !== SIMULACION_PLAN_B;
+  /** Muestra un mensaje de estado del GPS (buscando, mejorando precisión o falta elegir tienda). */
+  function mostrarMensajeGps(nombreIcono, texto, girando) {
+    const mensaje = $('#vis-gps-estado');
+    mensaje.innerHTML = Iconos.html(nombreIcono, { clase: girando ? 'icono-girando' : '' }) + ' ' + UI.escaparHtml(texto);
+    mensaje.hidden = false;
   }
 
-  function construirRegistroEnSitio() {
-    const tienda = estado.tiendaSeleccionada;
-    return {
-      idVisita: null,
-      idTienda: tienda.idTienda,
-      coordenadas: { lat: tienda.latitudRef, lng: tienda.longitudRef, precisionMetros: 10 },
-      distanciaMetros: 0,
-      validacionGeocerca: Reglas.VALIDACION_GEOCERCA.EN_SITIO,
-      motivoFueraRango: null,
-      planB: null
+  function ocultarMensajeGps() {
+    $('#vis-gps-estado').hidden = true;
+  }
+
+  /** Muestra u oculta cada bloque del paso 2 según el modo actual. */
+  function pintarPasoGps() {
+    const modo = estado.gps.modo;
+    const registro = estado.registroVisita;
+    const fueraRango = Boolean(registro) && registro.validacionGeocerca === Reglas.VALIDACION_GEOCERCA.FUERA_RANGO;
+    $('#vis-fuera-rango').hidden = !fueraRango;
+    $('#vis-plan-b').hidden = modo !== MODO_GPS.PLAN_B;
+    $('#vis-btn-gps-reintentar').hidden = modo !== MODO_GPS.RESULTADO && modo !== MODO_GPS.PLAN_B;
+    if (modo !== MODO_GPS.BUSCANDO) { ocultarMensajeGps(); }
+    pintarResumenGps();
+  }
+
+  /** Paso 2 sin lectura todavía: pide tienda o muestra la tarjeta de pre-permiso. */
+  function prepararPasoGps() {
+    if (!contenedor || estado.gps.modo !== MODO_GPS.INICIAL) { return; }
+    if (!estado.tiendaSeleccionada) {
+      raiz.PrePermiso.ocultar($('#vis-gps-prepermiso'));
+      mostrarMensajeGps('info', 'Primero elige la tienda en el paso 1.', false);
+      return;
+    }
+    ocultarMensajeGps();
+    if (!raiz.Geo.disponible()) {
+      entrarEnPlanB(JUSTIFICACION_SIN_GPS);
+      return;
+    }
+    raiz.PrePermiso.mostrar($('#vis-gps-prepermiso'), {
+      sensor: raiz.PrePermiso.SENSOR_GPS,
+      alPermitir: leerGps,
+      alRechazar: alRechazarGps
+    });
+  }
+
+  /**
+   * "Permitir" en la tarjeta de pre-permiso del GPS. Esta función se ejecuta DENTRO del clic.
+   * DEFENSA RN-02: primero una lectura; si la precisión es peor que PRECISION_MAX_M se intenta
+   * mejorar con watchPosition hasta GPS_TIMEOUT_MS; si sigue peor, queda como `manual` + Plan B.
+   */
+  function leerGps() {
+    estado.gps.modo = MODO_GPS.BUSCANDO;
+    pintarPasoGps();
+    mostrarMensajeGps('cargando', 'Buscando tu ubicación…', true);
+    raiz.Geo.solicitar()
+      .then(mejorarLecturaSiHaceFalta)
+      .then(alObtenerLectura)
+      .catch(alFallarGps);
+  }
+
+  function mejorarLecturaSiHaceFalta(lectura) {
+    if (lectura.precisionMetros <= CONFIG.PRECISION_MAX_M) { return lectura; }
+    mostrarMensajeGps('cargando', 'Afinando tu ubicación, espera unos segundos…', true);
+    return raiz.Geo.mejorarPrecision(CONFIG.PRECISION_MAX_M, CONFIG.GPS_TIMEOUT_MS)
+      .then(function (mejorLectura) {
+        return mejorLectura.precisionMetros < lectura.precisionMetros ? mejorLectura : lectura;
+      })
+      .catch(function () { return lectura; }); // si no mejora, nos quedamos con la primera lectura
+  }
+
+  function alObtenerLectura(lectura) {
+    if (!contenedor) { return; } // la persona salió de la vista mientras se leía el GPS
+    estado.gps.lectura = {
+      lat: lectura.lat,
+      lng: lectura.lng,
+      precisionMetros: Math.round(lectura.precisionMetros)
     };
+    aplicarLectura();
   }
 
-  function construirRegistroFueraRango() {
+  function alFallarGps(error) {
+    if (!contenedor || error.codigo === raiz.Geo.ERRORES.CANCELADO) { return; }
+    console.warn('[GEO] No se obtuvo la ubicación:', error.codigo, error.message);
+    entrarEnPlanB(JUSTIFICACION_POR_ERROR[error.codigo] || JUSTIFICACION_POR_ERROR.NO_DISPONIBLE);
+  }
+
+  /** "Ahora no" en la tarjeta de pre-permiso: el sensor NO se enciende y se pasa al Plan B. */
+  function alRechazarGps() {
+    entrarEnPlanB(JUSTIFICACION_RECHAZO);
+  }
+
+  /**
+   * Evalúa la lectura guardada contra la tienda actual (RN-02) y arma el registro de visita.
+   * DEFENSA: la evaluación usa Reglas.evaluarGeocerca, la MISMA función que usa el backend.
+   */
+  function aplicarLectura() {
     const tienda = estado.tiendaSeleccionada;
-    // Desplazamos 200 m al norte para que la geocerca detecte fuera_rango automáticamente.
-    const coordenadas = { lat: tienda.latitudRef + (200 / 111320), lng: tienda.longitudRef, precisionMetros: 10 };
+    const coordenadas = estado.gps.lectura;
     const evaluacion = Reglas.evaluarGeocerca(coordenadas, tienda);
-    return {
+
+    if (evaluacion.validacionGeocerca === Reglas.VALIDACION_GEOCERCA.MANUAL) {
+      entrarEnPlanB(JUSTIFICACION_PRECISION); // precisión > 50 m: se guardan las coordenadas y se exige Plan B
+      return;
+    }
+    estado.registroVisita = {
       idVisita: null,
       idTienda: tienda.idTienda,
       coordenadas: coordenadas,
@@ -165,66 +267,82 @@
       motivoFueraRango: ($('#vis-motivo').value || '').trim() || null,
       planB: null
     };
-  }
-
-  function construirRegistroPlanB() {
-    const justificacion = $('#vis-plan-justificacion').value;
-    const codigo = ($('#vis-plan-codigo').value || '').trim();
-    return {
-      idVisita: null,
-      idTienda: estado.tiendaSeleccionada.idTienda,
-      coordenadas: null,
-      distanciaMetros: null,
-      validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
-      motivoFueraRango: null,
-      planB: { justificacion: justificacion, codigoTiendaCapturado: codigo }
-    };
-  }
-
-  function alSimularGps(tipo) {
-    if (!estado.tiendaSeleccionada) {
-      UI.toast('Primero elige una tienda en el paso 1.', 'aviso');
-      return;
-    }
-    if (tipo === SIMULACION_LIMPIAR) {
-      estado.registroVisita = null;
-      alternarCamposGps(null);
-      pintarResumenGps();
-      revalidarYPintarResumen();
-      return;
-    }
-    alternarCamposGps(tipo);
-    if (tipo === SIMULACION_EN_SITIO) { estado.registroVisita = construirRegistroEnSitio(); }
-    if (tipo === SIMULACION_FUERA_RANGO) { estado.registroVisita = construirRegistroFueraRango(); }
-    if (tipo === SIMULACION_PLAN_B) { estado.registroVisita = construirRegistroPlanB(); }
-    pintarResumenGps();
+    estado.gps.modo = MODO_GPS.RESULTADO;
+    pintarPasoGps();
     revalidarYPintarResumen();
   }
 
+  /** Sin GPS confiable: validación manual + Plan B con la justificación indicada (RN-01). */
+  function entrarEnPlanB(justificacion) {
+    if (!contenedor || !estado.tiendaSeleccionada) { return; }
+    raiz.PrePermiso.ocultar($('#vis-gps-prepermiso'));
+    estado.gps.modo = MODO_GPS.PLAN_B;
+    estado.registroVisita = {
+      idVisita: null,
+      idTienda: estado.tiendaSeleccionada.idTienda,
+      coordenadas: estado.gps.lectura, // imprecisas si las hubo; null si no hubo lectura
+      distanciaMetros: null,
+      validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
+      motivoFueraRango: null,
+      planB: { justificacion: justificacion, codigoTiendaCapturado: ($('#vis-plan-codigo').value || '').trim() }
+    };
+    $('#vis-plan-justificacion').value = justificacion;
+    pintarPasoGps();
+    revalidarYPintarResumen();
+  }
+
+  /** Botón "Intentar de nuevo": vuelve a la tarjeta de pre-permiso. */
+  function reiniciarPasoGps() {
+    raiz.Geo.detener();
+    estado.registroVisita = null;
+    estado.gps = { modo: MODO_GPS.INICIAL, lectura: null };
+    pintarPasoGps();
+    prepararPasoGps();
+    revalidarYPintarResumen();
+  }
+
+  /**
+   * Al elegir otra tienda: si ya había coordenadas se reevalúa la geocerca contra la tienda nueva
+   * (no hace falta volver a pedir el GPS); si había Plan B se ajusta la tienda del registro.
+   */
+  function alCambiarTienda() {
+    if (estado.gps.modo === MODO_GPS.BUSCANDO) { return; }
+    if (estado.gps.lectura) {
+      aplicarLectura();
+      return;
+    }
+    if (estado.registroVisita) {
+      estado.registroVisita.idTienda = estado.tiendaSeleccionada.idTienda;
+      pintarPasoGps();
+      revalidarYPintarResumen();
+      return;
+    }
+    prepararPasoGps();
+    revalidarYPintarResumen();
+  }
+
+  /** Datos del paso 2 para que el preventista vea qué se guardará. */
   function pintarResumenGps() {
     const resumen = $('#vis-resumen-gps');
-    if (!estado.registroVisita) {
+    const registro = estado.registroVisita;
+    // Con el código de la tienda no hay nada que resumir: el campo ya está a la vista.
+    if (!registro || registro.planB) {
       resumen.hidden = true;
       resumen.innerHTML = '';
       return;
     }
-    const r = estado.registroVisita;
-    const partes = [
-      '<dt>Validación</dt><dd>' + UI.escaparHtml(r.validacionGeocerca) + '</dd>'
-    ];
-    if (r.coordenadas) {
-      partes.push('<dt>Coordenadas</dt><dd>' + r.coordenadas.lat.toFixed(5) + ', ' +
-        r.coordenadas.lng.toFixed(5) + ' (precisión ' + r.coordenadas.precisionMetros + ' m)</dd>');
+    const textoUbicacion = UI.etiqueta('ubicacion', registro.validacionGeocerca);
+    const partes = ['<dt>Ubicación</dt><dd><span class="chip ' + CLASES_GEOCERCA[registro.validacionGeocerca] + '">' +
+      UI.escaparHtml(textoUbicacion) + '</span></dd>'];
+    if (registro.distanciaMetros !== null && registro.distanciaMetros !== undefined) {
+      partes.push('<dt>Distancia a la tienda</dt><dd>' + registro.distanciaMetros + ' metros</dd>');
     }
-    if (r.distanciaMetros !== null && r.distanciaMetros !== undefined) {
-      partes.push('<dt>Distancia a la tienda</dt><dd>' + r.distanciaMetros + ' m</dd>');
+    if (registro.motivoFueraRango) {
+      partes.push('<dt>Motivo</dt><dd>' + UI.escaparHtml(registro.motivoFueraRango) + '</dd>');
     }
-    if (r.motivoFueraRango) {
-      partes.push('<dt>Motivo</dt><dd>' + UI.escaparHtml(r.motivoFueraRango) + '</dd>');
-    }
-    if (r.planB) {
-      partes.push('<dt>Plan B</dt><dd>' + UI.escaparHtml(r.planB.justificacion) +
-        ' · código ' + UI.escaparHtml(r.planB.codigoTiendaCapturado || '(vacío)') + '</dd>');
+    if (registro.planB) {
+      partes.push('<dt>Código de la tienda</dt><dd>' +
+        UI.escaparHtml(registro.planB.codigoTiendaCapturado || 'Falta escribirlo') + '</dd>');
     }
     resumen.hidden = false;
     resumen.innerHTML = partes.join('');
@@ -247,9 +365,9 @@
     }
     $('#vis-lista-productos').innerHTML = filtrados.map(function (p) {
       return '<li class="producto-opcion"><div><strong>' + UI.escaparHtml(p.nombre) + '</strong>' +
-        '<small>' + UI.escaparHtml(p.sku) + ' · ' + UI.escaparHtml(p.categoria || '') + '</small>' +
-        '<small>Unitario: ' + Util.formatoMoneda(p.precioUnitario) + ' · Mayoreo: ' +
-        Util.formatoMoneda(p.precioMayoreo) + ' (desde ' + p.minimoMayoreo + ') · Stock: ' + p.stockDisponible + '</small>' +
+        '<small>' + UI.escaparHtml(p.categoria || '') + '</small>' +
+        '<small>Pieza: ' + Util.formatoMoneda(p.precioUnitario) + ' · Mayoreo: ' +
+        Util.formatoMoneda(p.precioMayoreo) + ' (desde ' + p.minimoMayoreo + ' piezas) · Quedan: ' + p.stockDisponible + '</small>' +
         '</div>' +
         '<button type="button" class="boton boton-secundario" data-agregar="' + UI.escaparHtml(p.sku) +
         '">Agregar</button></li>';
@@ -301,7 +419,6 @@
       return;
     }
     if (!Number.isInteger(cantidad) || cantidad < 0 || campo.value === '') {
-      UI.toast('Escribe una cantidad entera mayor que cero (0 quita la partida).', 'aviso');
     }
     pintarPartidas();
   }
@@ -317,7 +434,7 @@
   function pintarPartidas() {
     const pedidoCalc = calcularPedidoActual();
     if (estado.partidas.length === 0) {
-      $('#vis-partidas').innerHTML = '<p class="vista-subtitulo">Aún no agregas partidas al pedido.</p>';
+      $('#vis-partidas').innerHTML = '<p class="vista-subtitulo">Todavía no agregas productos. El pedido es opcional.</p>';
       $('#vis-total').textContent = Util.formatoMoneda(0);
       return;
     }
@@ -330,16 +447,17 @@
           partida.cantidad + '" data-cantidad="' + UI.escaparHtml(partida.sku) + '" aria-label="Cantidad de ' +
           UI.escaparHtml(producto.nombre || partida.sku) + '"></td>' +
         '<td><span class="chip ' + claseChipTipoPrecio(partida.tipoPrecio) + '" data-celda="tipo">' +
-          UI.escaparHtml(partida.tipoPrecio) + '</span></td>' +
+          UI.escaparHtml(ETIQUETAS_TIPO_PRECIO[partida.tipoPrecio] || partida.tipoPrecio) + '</span></td>' +
         '<td class="numero" data-celda="precio">' + Util.formatoMoneda(partida.precioAplicado) + '</td>' +
         '<td class="numero" data-celda="subtotal">' + Util.formatoMoneda(partida.subtotal) + '</td>' +
         '<td><button type="button" class="boton boton-peligro" data-quitar="' + UI.escaparHtml(partida.sku) +
-          '" aria-label="Quitar ' + UI.escaparHtml(producto.nombre || partida.sku) + '">✕</button></td>' +
+          '" aria-label="Quitar ' + UI.escaparHtml(producto.nombre || partida.sku) + '">' +
+          Iconos.html('cerrar') + '</button></td>' +
         '</tr>';
     }).join('');
     $('#vis-partidas').innerHTML =
-      '<table class="tabla"><thead><tr><th>Producto</th><th>Cantidad</th><th>Tipo</th>' +
-      '<th class="numero">Precio</th><th class="numero">Subtotal</th><th></th></tr></thead>' +
+      '<table class="tabla"><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th>' +
+      '<th class="numero">Por pieza</th><th class="numero">Importe</th><th></th></tr></thead>' +
       '<tbody>' + filas + '</tbody></table>';
     $('#vis-total').textContent = Util.formatoMoneda(pedidoCalc.totalPedido);
   }
@@ -403,36 +521,119 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Paso 4 · Anaquel (MARCADOR TEMPORAL – lo completa Fase 4)
+  // Paso 4 · Anaquel (Integrante 3): pre-permiso → cámara → foto optimizada (RN-05, RN-06)
   // ---------------------------------------------------------------------------
 
   function pintarEstadoFoto() {
     const anaquel = estado.anaquel;
     const etiqueta = $('#vis-foto-estado');
     const exige = Reglas.ESTADOS_QUE_EXIGEN_FOTO.indexOf(anaquel.estadoExhibidor) !== -1;
-    if (anaquel.evidenciaFotoBase64) {
-      etiqueta.innerHTML = '📸 Foto adjunta' +
-        (anaquel.fotoSimulada ? ' <strong>(SIMULADA Fase 3)</strong>' : '') + '.';
+    if (anaquel.evidenciaFotoBase64 && anaquel.fotoInfo) {
+      etiqueta.innerHTML = Iconos.html('correcto') + ' Foto lista.';
     } else if (exige) {
-      etiqueta.innerHTML = '⚠️ Estado "' + UI.escaparHtml(anaquel.estadoExhibidor) +
-        '" exige foto (RN-05).';
+      etiqueta.innerHTML = Iconos.html('aviso') + ' Con este estado hay que tomar una foto.';
     } else {
-      etiqueta.textContent = 'Sin foto (no es obligatoria para este estado).';
+      etiqueta.textContent = 'La foto es opcional.';
+    }
+    pintarVistaPreviaFoto();
+  }
+
+  function pintarVistaPreviaFoto() {
+    const figura = $('#vis-foto-figura');
+    figura.hidden = !estado.anaquel.evidenciaFotoBase64;
+    if (estado.anaquel.evidenciaFotoBase64) {
+      $('#vis-foto-imagen').src = estado.anaquel.evidenciaFotoBase64;
     }
   }
 
-  function adjuntarFotoSimulada() {
-    estado.anaquel.evidenciaFotoBase64 = MARCA_FOTO_SIMULADA;
-    estado.anaquel.fotoSimulada = true;
+  /** Botón "Tomar foto": solo muestra la tarjeta de pre-permiso; la cámara sigue apagada. */
+  function pedirPermisoCamara() {
+    cerrarPanelCamara();
+    if (!raiz.Camara.disponible()) {
+      UI.toast('No se puede abrir la cámara aquí. Usa "Elegir de mis fotos".', 'aviso', 6000);
+      return;
+    }
+    raiz.PrePermiso.mostrar($('#vis-foto-prepermiso'), {
+      sensor: raiz.PrePermiso.SENSOR_CAMARA,
+      alPermitir: abrirCamara,
+      alRechazar: alRechazarCamara
+    });
+  }
+
+  /** "Permitir" en la tarjeta de pre-permiso de la cámara. Se ejecuta DENTRO del clic. */
+  function abrirCamara() {
+    raiz.Camara.iniciar($('#vis-video'), raiz.Camara.MODO_TRASERA)
+      .then(function () {
+        if (!contenedor) { raiz.Camara.detener(); return; }
+        $('#vis-camara').hidden = false;
+      })
+      .catch(alFallarCamara);
+  }
+
+  function alFallarCamara(error) {
+    if (!contenedor) { return; }
+    console.warn('[CAMARA] No se pudo encender:', error.codigo, error.message);
+    UI.toast('No se pudo abrir la cámara. Puedes elegir una de tus fotos.', 'aviso', 6000);
+  }
+
+  /** "Ahora no" en la cámara: no pasa nada hasta que la persona decida tomar o elegir una foto. */
+  function alRechazarCamara() {
+    pintarEstadoFoto();
+  }
+
+  function alternarCamara() {
+    raiz.Camara.alternar().catch(alFallarCamara);
+  }
+
+  /** Apaga la cámara y esconde el visor. Se usa al capturar, al cerrar, al quitar foto y al salir. */
+  function cerrarPanelCamara() {
+    raiz.Camara.detener();
+    if (contenedor) { $('#vis-camara').hidden = true; }
+  }
+
+  function capturarFoto() {
+    raiz.Camara.capturar()
+      .then(guardarFoto)
+      .then(cerrarPanelCamara)
+      .catch(function (error) {
+        console.error('[CAMARA] No se pudo tomar la foto:', error.message);
+        UI.toast('No se pudo tomar la foto. Intenta de nuevo.', 'error');
+      });
+  }
+
+  /** Respaldo: archivo de la app de cámara del sistema; pasa por el mismo canvas de RN-06. */
+  function alElegirArchivo(evento) {
+    const archivo = evento.target.files && evento.target.files[0];
+    if (!archivo) { return; }
+    raiz.Camara.procesarArchivo(archivo)
+      .then(guardarFoto)
+      .catch(function (error) {
+        console.error('[CAMARA] No se pudo leer la foto:', error.message);
+        UI.toast('No se pudo usar esa foto. Elige otra.', 'error');
+      });
+    evento.target.value = ''; // permite elegir de nuevo el mismo archivo
+  }
+
+  function guardarFoto(foto) {
+    if (!contenedor) { return; }
+    estado.anaquel.evidenciaFotoBase64 = foto.dataUrl;
+    estado.anaquel.fotoInfo = { anchoPx: foto.anchoPx, altoPx: foto.altoPx, pesoKb: foto.pesoKb };
     pintarEstadoFoto();
     revalidarYPintarResumen();
   }
 
   function quitarFoto() {
+    cerrarPanelCamara();
+    raiz.PrePermiso.ocultar($('#vis-foto-prepermiso'));
     estado.anaquel.evidenciaFotoBase64 = null;
-    estado.anaquel.fotoSimulada = false;
+    estado.anaquel.fotoInfo = null;
     pintarEstadoFoto();
     revalidarYPintarResumen();
+  }
+
+  /** La cámara se apaga sola al pasar a segundo plano (camera-helper); aquí se esconde el visor. */
+  function alCambiarVisibilidad() {
+    if (document.visibilityState === 'hidden' && contenedor) { cerrarPanelCamara(); }
   }
 
   // ---------------------------------------------------------------------------
@@ -489,14 +690,26 @@
   }
 
   /** Lista fija de las RN que el preventista ve antes de cerrar. */
+  // DEFENSA: el enunciado pide ver RN-01..RN-06; internamente cada punto sigue ligado a su regla,
+  // pero en pantalla se escribe con palabras sencillas.
   const CHECKLIST_BASE = [
-    { regla: Reglas.RN.EVIDENCIA, descripcion: 'RN-01 · Evidencia de presencia (GPS o Plan B válido)' },
-    { regla: Reglas.RN.GEOCERCA, descripcion: 'RN-02 · Geocerca y precisión ≤ 50 m' },
-    { regla: Reglas.RN.PRECIO, descripcion: 'RN-03 · Precios y mínimos del pedido' },
-    { regla: Reglas.RN.CREDITO, descripcion: 'RN-04 · Límite de crédito' },
-    { regla: Reglas.RN.ANAQUEL, descripcion: 'RN-05 · Observaciones y foto del anaquel' },
-    { regla: Reglas.RN.IMAGEN, descripcion: 'RN-06 · Foto optimizada (800 px / JPEG 0.7)' }
+    { regla: Reglas.RN.EVIDENCIA, descripcion: 'Confirmaste que estás en la tienda' },
+    { regla: Reglas.RN.GEOCERCA, descripcion: 'La distancia a la tienda es correcta' },
+    { regla: Reglas.RN.PRECIO, descripcion: 'El pedido y los precios están bien' },
+    { regla: Reglas.RN.CREDITO, descripcion: 'El pedido cabe en el crédito de la tienda' },
+    { regla: Reglas.RN.ANAQUEL, descripcion: 'Revisaste el exhibidor' },
+    { regla: Reglas.RN.IMAGEN, descripcion: 'La foto está lista' }
   ];
+
+  /**
+   * RN-06 la garantiza camera-helper: TODA foto pasa por el canvas (800 px, JPEG 0.7) antes de llegar
+   * aquí, tanto la de la cámara como la del respaldo <input type="file">. El checklist solo avisa
+   * si no hay foto; el tamaño y el peso reales se pueden revisar en fotoInfo.
+   */
+  function detalleRn06() {
+    if (estado.anaquel.evidenciaFotoBase64 && estado.anaquel.fotoInfo) { return ''; }
+    return ' (no hay foto)';
+  }
 
   function pintarChecklist(errores) {
     const porRegla = {};
@@ -506,14 +719,10 @@
     $('#vis-checklist').innerHTML = CHECKLIST_BASE.map(function (item) {
       const problemas = porRegla[item.regla] || [];
       const ok = problemas.length === 0;
-      // RN-06 es responsabilidad del Integrante 3; aquí solo señala que falta validación real.
-      if (item.regla === Reglas.RN.IMAGEN) {
-        return '<li class="paso-pendiente"><span aria-hidden="true">⌛</span> ' +
-          UI.escaparHtml(item.descripcion) + ' <em>(lo valida la cámara del Integrante 3)</em></li>';
-      }
+      const detalle = item.regla === Reglas.RN.IMAGEN ? UI.escaparHtml(detalleRn06()) : '';
       return '<li class="' + (ok ? 'paso-ok' : 'paso-error') + '">' +
-        '<span aria-hidden="true">' + (ok ? '✓' : '✗') + '</span> ' +
-        UI.escaparHtml(item.descripcion) +
+        Iconos.html(ok ? 'marca' : 'cerrar', { tamano: 16 }) + ' ' +
+        UI.escaparHtml(item.descripcion) + detalle +
         (ok ? '' : '<ul>' + problemas.map(function (m) {
           return '<li>' + UI.escaparHtml(m) + '</li>';
         }).join('') + '</ul>') +
@@ -539,40 +748,66 @@
     $('#vis-btn-cerrar').disabled = !ultimaValidacion.valida;
     $('#vis-errores').hidden = ultimaValidacion.valida;
     if (!ultimaValidacion.valida) {
-      $('#vis-errores').innerHTML = '<strong>Faltan datos para cerrar la visita:</strong>' +
+      $('#vis-errores').innerHTML = '<strong>Para cerrar la visita falta:</strong>' +
         '<ul>' + ultimaValidacion.errores.map(function (e) {
-          return '<li>[' + UI.escaparHtml(e.regla) + '] ' + UI.escaparHtml(e.mensaje) + '</li>';
+          return '<li>' + UI.escaparHtml(e.mensaje) + '</li>';
         }).join('') + '</ul>';
     }
     pintarProgreso();
   }
 
   // ---------------------------------------------------------------------------
-  // Cierre de la visita: encolar en el Outbox (NO envía al servidor: eso es Fase 4)
+  // Cierre de la visita (Integrante 3): POST inmediato → si falla, Outbox + Background Sync
   // ---------------------------------------------------------------------------
+
+  /** Texto y tipo de aviso para cada resultado del cierre (SyncCliente.cerrarVisita). */
+  function describirCierre(resultado) {
+    const RESULTADOS = raiz.SyncCliente.RESULTADO_CIERRE;
+    if (resultado.estado === RESULTADOS.SINCRONIZADA) {
+      return { tipo: 'ok', icono: 'correcto', texto: 'Visita enviada.' };
+    }
+    if (resultado.estado === RESULTADOS.ERROR) {
+      return { tipo: 'error', icono: 'error',
+        texto: 'No se pudo enviar la visita: ' + resultado.mensaje + ' Revísala en Visitas.' };
+    }
+    return { tipo: 'aviso', icono: 'reloj',
+      texto: 'No hay señal. La visita quedó guardada y se enviará sola cuando vuelva.' };
+  }
+
+  function alCerrarVisitaConResultado(visita, resultado) {
+    const cierre = describirCierre(resultado);
+    UI.toast(cierre.texto, cierre.tipo, 5000);
+    raiz.App.refrescarPendientes();
+    if (!contenedor) { return; }
+    const folio = visita.pedido ? ' Folio del pedido: ' + visita.pedido.folioLocal + '.' : '';
+    reiniciarAsistente(false);
+    $('#vis-salida').innerHTML = Iconos.html(cierre.icono) + ' ' + UI.escaparHtml(cierre.texto + folio);
+  }
 
   function cerrarVisita() {
     if (!ultimaValidacion || !ultimaValidacion.valida) {
-      UI.toast('Aún hay reglas sin cumplir; revisa el checklist.', 'error');
       return;
     }
     const visita = construirVisitaBorrador();
-    raiz.DB.encolarVisita(visita)
-      .then(function (guardada) {
-        UI.toast('Visita cerrada y encolada como pendiente de sincronizar.', 'ok');
-        $('#vis-salida').innerHTML = '✔ Visita <strong>' + UI.escaparHtml(guardada.idVisita) +
-          '</strong> guardada en el Outbox. Folio local: ' +
-          UI.escaparHtml(guardada.pedido ? guardada.pedido.folioLocal : '(sin pedido)') + '.';
-        raiz.App.refrescarPendientes();
-        reiniciarAsistente(false);
-      })
+    // Se deshabilita el botón para que un segundo toque no genere otra visita (otro idVisita).
+    $('#vis-btn-cerrar').disabled = true;
+    cerrarPanelCamara();
+    raiz.SyncCliente.cerrarVisita(visita)
+      .then(function (resultado) { alCerrarVisitaConResultado(visita, resultado); })
       .catch(function (error) {
-        console.error('[VISITA] No se pudo encolar la visita:', error);
-        UI.toast('No se pudo cerrar la visita: ' + error.message, 'error');
+        console.error('[VISITA] No se pudo guardar la visita:', error);
+        UI.toast(error.sinEspacio
+          ? 'No hay espacio en el teléfono. Borra el historial enviado en Visitas.'
+          : 'No se pudo guardar la visita. Intenta de nuevo.', 'error');
+        revalidarYPintarResumen();
       });
   }
 
   function reiniciarAsistente(limpiarSalida) {
+    raiz.Geo.detener();
+    cerrarPanelCamara();
+    raiz.PrePermiso.ocultar($('#vis-gps-prepermiso'));
+    raiz.PrePermiso.ocultar($('#vis-foto-prepermiso'));
     Object.assign(estado, crearEstadoVacio());
     $('#vis-buscador').value = '';
     $('#vis-buscador-producto').value = '';
@@ -581,15 +816,15 @@
     $('#vis-motivo').value = '';
     $('#vis-plan-codigo').value = '';
     $('#vis-plan-justificacion').value = 'permiso_denegado';
-    $('#vis-estado-exhibidor').value = 'optimo';
+    $('#vis-estado-exhibidor').value = '';
     $('#vis-comentarios').value = '';
     $('#vis-mantenimiento').checked = false;
     contenedor.querySelector('input[name="vis-metodo"][value="contado"]').checked = true;
-    alternarCamposGps(null);
     pintarListaTiendas();
     pintarListaProductos();
     pintarPartidas();
-    pintarResumenGps();
+    pintarPasoGps();
+    prepararPasoGps();
     pintarAvisoCredito();
     pintarEstadoFoto();
     revalidarYPintarResumen();
@@ -617,7 +852,7 @@
       pintarListaTiendas();
       pintarListaProductos();
       if (tiendas.length === 0 || productos.length === 0) {
-        UI.toast('Los catálogos aún no se descargaron. Conéctate y abre la app una vez.', 'aviso', 6000);
+        UI.toast('Aún no hay tiendas ni productos guardados. Abre la app una vez con internet.', 'aviso', 6000);
       }
     });
   }
@@ -626,13 +861,11 @@
     $('#vis-buscador').addEventListener('input', pintarListaTiendas);
     $('#vis-lista-tiendas').addEventListener('click', alElegirTienda);
 
-    $('#vis-paso-gps').addEventListener('click', function (evento) {
-      const boton = evento.target.closest('button[data-simular]');
-      if (boton) { alSimularGps(boton.getAttribute('data-simular')); }
-    });
+    $('#vis-btn-gps-reintentar').addEventListener('click', reiniciarPasoGps);
     $('#vis-motivo').addEventListener('input', function () {
       if (estado.registroVisita && estado.registroVisita.validacionGeocerca === Reglas.VALIDACION_GEOCERCA.FUERA_RANGO) {
         estado.registroVisita.motivoFueraRango = $('#vis-motivo').value.trim() || null;
+        pintarResumenGps();
         revalidarYPintarResumen();
       }
     });
@@ -686,8 +919,14 @@
     $('#vis-mantenimiento').addEventListener('change', function () {
       estado.anaquel.requiereMantenimiento = $('#vis-mantenimiento').checked;
     });
-    $('#vis-btn-foto').addEventListener('click', adjuntarFotoSimulada);
+    $('#vis-btn-foto').addEventListener('click', pedirPermisoCamara);
+    $('#vis-btn-capturar').addEventListener('click', capturarFoto);
+    $('#vis-btn-girar').addEventListener('click', alternarCamara);
+    $('#vis-btn-cerrar-camara').addEventListener('click', cerrarPanelCamara);
+    $('#vis-btn-archivo').addEventListener('click', function () { $('#vis-input-foto').click(); });
+    $('#vis-input-foto').addEventListener('change', alElegirArchivo);
     $('#vis-btn-sin-foto').addEventListener('click', quitarFoto);
+    document.addEventListener('visibilitychange', alCambiarVisibilidad);
 
     $('#vis-btn-cerrar').addEventListener('click', cerrarVisita);
     $('#vis-btn-reiniciar').addEventListener('click', function () { reiniciarAsistente(true); });
@@ -703,6 +942,7 @@
       contenedor = elemento;
       conectarEventos();
       pintarEstadoFoto();
+      prepararPasoGps();
       // Intenta refrescar catálogos en segundo plano por si hay red; la UI usa IndexedDB.
       if (raiz.Catalogos && raiz.navigator.onLine !== false) {
         raiz.Catalogos.cargar().catch(function () { /* sin red: se usa lo guardado */ });
@@ -710,6 +950,10 @@
       cargarCatalogos().then(revalidarYPintarResumen);
     },
     desmontar: function () {
+      // DEFENSA: al salir de la vista la cámara se apaga y se cancela cualquier lectura de GPS.
+      document.removeEventListener('visibilitychange', alCambiarVisibilidad);
+      raiz.Camara.detener();
+      raiz.Geo.detener();
       contenedor = null;
       tiendas = [];
       productos = [];

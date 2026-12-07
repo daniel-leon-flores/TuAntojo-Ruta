@@ -82,20 +82,12 @@
     eventoInstalacion = null; // prompt() solo se puede usar una vez por evento
     botonInstalar().hidden = true;
     evento.prompt();
-    return evento.userChoice.then(function (eleccion) {
-      if (eleccion.outcome === 'accepted') {
-        raiz.UI.toast('Instalando TuAntojo Ruta…', 'ok');
-      } else {
-        raiz.UI.toast('Puedes instalarla después desde el menú del navegador.', 'info');
-      }
-      return eleccion.outcome;
-    });
+    return evento.userChoice.then(function (eleccion) { return eleccion.outcome; });
   }
 
   function alInstalarse() {
     eventoInstalacion = null;
     botonInstalar().hidden = true;
-    raiz.UI.toast('¡App instalada! Ábrela desde tu pantalla de inicio.', 'ok');
   }
 
   // ---------------------------------------------------------------------------

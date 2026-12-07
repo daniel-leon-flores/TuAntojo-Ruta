@@ -76,7 +76,7 @@ function revalidarVisita(visita) {
   const tienda = estado.establecimientos.filter(function (t) { return t.idTienda === visita.idTienda; })[0];
   if (!tienda) {
     errores.push({ regla: 'RN-01', campo: 'idTienda',
-      mensaje: 'La tienda ' + visita.idTienda + ' no existe en el catálogo del servidor.' });
+      mensaje: 'La tienda ' + visita.idTienda + ' no existe en la lista de TuAntojo.' });
     return { valida: false, errores: errores, visita: visita };
   }
 
