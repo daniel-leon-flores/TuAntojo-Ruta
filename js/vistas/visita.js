@@ -12,7 +12,6 @@
 (function (raiz) {
   'use strict';
 
-  const CONFIG = raiz.CONFIG;
   const Reglas = raiz.Reglas;
   const UI = raiz.UI;
   const Util = raiz.Util;
@@ -269,16 +268,42 @@
     revalidarYPintarResumen();
   }
 
-  function cambiarCantidad(sku, cantidad) {
-    const partida = estado.partidas.filter(function (p) { return p.sku === sku; })[0];
-    if (!partida) { return; }
-    partida.cantidad = Math.max(0, Math.floor(Number(cantidad) || 0));
-    if (partida.cantidad === 0) {
-      estado.partidas = estado.partidas.filter(function (p) { return p.sku !== sku; });
-    }
-    pintarPartidas();
+  function buscarPartida(sku) {
+    return estado.partidas.filter(function (partida) { return partida.sku === sku; })[0] || null;
+  }
+
+  /**
+   * Mientras el preventista TECLEA la cantidad (evento `input`).
+   * DEFENSA: aquí NO se vuelve a dibujar la tabla: si se reemplazara el <input> en cada tecla, el
+   * campo perdería el foco y solo entraría el primer dígito ("24" quedaba en "2"). Solo se
+   * actualizan las celdas de texto (tipo, precio, subtotal) y el total. Un campo vacío o con 0
+   * se ignora mientras escribe: puede estar borrando para teclear otro número.
+   */
+  function alEscribirCantidad(campo) {
+    const partida = buscarPartida(campo.getAttribute('data-cantidad'));
+    const cantidad = Number(campo.value);
+    if (!partida || !Number.isInteger(cantidad) || cantidad <= 0) { return; }
+    partida.cantidad = cantidad;
+    actualizarCeldasPartidas();
     pintarAvisoCredito();
     revalidarYPintarResumen();
+  }
+
+  /**
+   * Cuando el preventista TERMINA de editar (evento `change`: sale del campo o pulsa Enter).
+   * 0 quita la partida; un valor vacío o inválido regresa a la última cantidad válida.
+   */
+  function alConfirmarCantidad(campo) {
+    const sku = campo.getAttribute('data-cantidad');
+    const cantidad = Number(campo.value);
+    if (campo.value !== '' && cantidad === 0) {
+      quitarPartida(sku);
+      return;
+    }
+    if (!Number.isInteger(cantidad) || cantidad < 0 || campo.value === '') {
+      UI.toast('Escribe una cantidad entera mayor que cero (0 quita la partida).', 'aviso');
+    }
+    pintarPartidas();
   }
 
   function quitarPartida(sku) {
@@ -298,16 +323,16 @@
     }
     const filas = pedidoCalc.items.map(function (partida) {
       const producto = productosPorSku[partida.sku] || {};
-      return '<tr>' +
+      return '<tr data-fila="' + UI.escaparHtml(partida.sku) + '">' +
         '<td><strong>' + UI.escaparHtml(producto.nombre || partida.sku) + '</strong>' +
           '<small>' + UI.escaparHtml(partida.sku) + '</small></td>' +
-        '<td><input class="campo campo-cantidad" type="number" min="0" step="1" value="' +
+        '<td><input class="campo campo-cantidad" type="number" min="0" step="1" inputmode="numeric" value="' +
           partida.cantidad + '" data-cantidad="' + UI.escaparHtml(partida.sku) + '" aria-label="Cantidad de ' +
           UI.escaparHtml(producto.nombre || partida.sku) + '"></td>' +
-        '<td><span class="chip chip-' + (partida.tipoPrecio === 'mayoreo' ? 'ok' : 'info') + '">' +
+        '<td><span class="chip ' + claseChipTipoPrecio(partida.tipoPrecio) + '" data-celda="tipo">' +
           UI.escaparHtml(partida.tipoPrecio) + '</span></td>' +
-        '<td class="numero">' + Util.formatoMoneda(partida.precioAplicado) + '</td>' +
-        '<td class="numero">' + Util.formatoMoneda(partida.subtotal) + '</td>' +
+        '<td class="numero" data-celda="precio">' + Util.formatoMoneda(partida.precioAplicado) + '</td>' +
+        '<td class="numero" data-celda="subtotal">' + Util.formatoMoneda(partida.subtotal) + '</td>' +
         '<td><button type="button" class="boton boton-peligro" data-quitar="' + UI.escaparHtml(partida.sku) +
           '" aria-label="Quitar ' + UI.escaparHtml(producto.nombre || partida.sku) + '">✕</button></td>' +
         '</tr>';
@@ -319,12 +344,42 @@
     $('#vis-total').textContent = Util.formatoMoneda(pedidoCalc.totalPedido);
   }
 
+  /** Verde para mayoreo, azul para unitario: el preventista ve de un vistazo qué precio aplicó (RN-03). */
+  function claseChipTipoPrecio(tipoPrecio) {
+    if (tipoPrecio === Reglas.TIPOS_PRECIO.MAYOREO) { return 'chip-ok'; }
+    return 'chip-info';
+  }
+
+  /**
+   * Actualiza solo los TEXTOS de cada fila (tipo, precio, subtotal) y el total, sin tocar los
+   * <input> de cantidad, para no quitarle el foco al preventista mientras escribe.
+   */
+  function actualizarCeldasPartidas() {
+    const pedidoCalc = calcularPedidoActual();
+    pedidoCalc.items.forEach(function (partida) {
+      const fila = $('tr[data-fila="' + partida.sku + '"]');
+      if (!fila) { return; }
+      const chipTipo = fila.querySelector('[data-celda="tipo"]');
+      chipTipo.textContent = partida.tipoPrecio;
+      chipTipo.className = 'chip ' + claseChipTipoPrecio(partida.tipoPrecio);
+      fila.querySelector('[data-celda="precio"]').textContent = Util.formatoMoneda(partida.precioAplicado);
+      fila.querySelector('[data-celda="subtotal"]').textContent = Util.formatoMoneda(partida.subtotal);
+    });
+    $('#vis-total').textContent = Util.formatoMoneda(pedidoCalc.totalPedido);
+  }
+
   function calcularPedidoActual() {
     const pedidoBruto = { items: estado.partidas.map(function (p) { return { sku: p.sku, cantidad: p.cantidad }; }) };
     return Reglas.calcularPedido(pedidoBruto, productosPorSku);
   }
 
-  /** RN-04 en vivo: si con el total actual no entra en el crédito, se deshabilita y se explica. */
+  /**
+   * RN-04 en vivo: si con el total actual no entra en el crédito, la opción se deshabilita y se explica.
+   * DEFENSA: si el preventista YA había elegido crédito, NO se cambia solo a contado (cerraría como
+   * contado una venta pactada a crédito sin que nadie lo decidiera). Se queda en crédito y
+   * validarVisita marca RN-04, así el cierre queda bloqueado hasta que él cambie a contado o reduzca
+   * partidas, como pide el enunciado.
+   */
   function pintarAvisoCredito() {
     const tienda = estado.tiendaSeleccionada;
     const radioCredito = contenedor.querySelector('input[name="vis-metodo"][value="credito"]');
@@ -343,11 +398,6 @@
       return;
     }
     radioCredito.disabled = true;
-    if (estado.metodoPago === Reglas.METODOS_PAGO.CREDITO) {
-      // Si el crédito ya no cabe, se regresa a contado para que el usuario sepa que cambió.
-      estado.metodoPago = Reglas.METODOS_PAGO.CONTADO;
-      contenedor.querySelector('input[name="vis-metodo"][value="contado"]').checked = true;
-    }
     aviso.hidden = false;
     aviso.textContent = resultado.errores[0].mensaje;
   }
@@ -607,8 +657,12 @@
       if (boton) { agregarPartida(boton.getAttribute('data-agregar')); }
     });
     $('#vis-partidas').addEventListener('input', function (evento) {
-      const input = evento.target.closest('input[data-cantidad]');
-      if (input) { cambiarCantidad(input.getAttribute('data-cantidad'), input.value); }
+      const campo = evento.target.closest('input[data-cantidad]');
+      if (campo) { alEscribirCantidad(campo); }
+    });
+    $('#vis-partidas').addEventListener('change', function (evento) {
+      const campo = evento.target.closest('input[data-cantidad]');
+      if (campo) { alConfirmarCantidad(campo); }
     });
     $('#vis-partidas').addEventListener('click', function (evento) {
       const boton = evento.target.closest('button[data-quitar]');
@@ -664,8 +718,4 @@
       ultimaValidacion = null;
     }
   };
-
-  // Silenciador defensivo de lint: CONFIG puede no leerse directamente en esta vista pero se
-  // mantiene como referencia para quienes extiendan el módulo.
-  void CONFIG;
 })(self);

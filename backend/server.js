@@ -41,6 +41,13 @@ const ORIGENES_PERMITIDOS = (process.env.ORIGENES_PERMITIDOS || 'https://USUARIO
   .filter(Boolean);
 
 // ---------------------------------------------------------------------------
+// Umbrales compartidos con la app: el MISMO js/config.js que carga el navegador.
+// DEFENSA: si en la defensa cambian el radio de la geocerca o el mínimo de compra en config.js,
+// el servidor usa el valor nuevo al reiniciarse (no tiene copias propias de esos números).
+// ---------------------------------------------------------------------------
+const CONFIG = require('../js/config.js');
+
+// ---------------------------------------------------------------------------
 // Reglas de negocio compartidas con el frontend (js/reglas-negocio.js, patrón UMD)
 // ---------------------------------------------------------------------------
 let Reglas = null;
@@ -380,6 +387,8 @@ http.createServer(manejarSolicitud).listen(PUERTO, function () {
   console.log('TuAntojo Ruta API escuchando en http://localhost:' + PUERTO);
   console.log('  Catálogo: ' + estado.establecimientos.length + ' tiendas, ' + estado.productos.length + ' productos');
   console.log('  Visitas guardadas: ' + estado.visitas.length + '  (' + RUTA_DB + ')');
-  console.log('  Reglas de negocio: ' + (Reglas ? 'archivo encontrado' : 'pendiente (Fase 3), se acepta todo'));
+  console.log('  Reglas de negocio: ' + (Reglas ? 'conectadas' : 'NO encontradas: toda visita se rechaza con 422'));
+  console.log('  Umbrales (js/config.js): geocerca ' + CONFIG.RADIO_GEOCERCA_M + ' m, precisión ' +
+    CONFIG.PRECISION_MAX_M + ' m, mínimo de compra $' + CONFIG.MONTO_MINIMO_PEDIDO);
   console.log('  Orígenes CORS: ' + ORIGENES_PERMITIDOS.join(', ') + ' + localhost');
 });

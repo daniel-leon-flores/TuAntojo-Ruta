@@ -592,7 +592,10 @@
     registrarIntentoFallido: registrarIntentoFallido,
     actualizarVisita: actualizarVisita,
     eliminarVisita: eliminarVisita,
-    purgarSincronizadas: purgarSincronizadas
+    purgarSincronizadas: purgarSincronizadas,
+    // Función pura (no toca IndexedDB): el panel de supervisión la usa para resumir también las
+    // visitas que llegan del servidor con el mismo formato que la bitácora local.
+    resumenParaBitacora: resumenParaBitacora
   };
 
   if (typeof module !== 'undefined' && module.exports) {

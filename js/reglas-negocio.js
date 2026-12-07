@@ -23,19 +23,18 @@
   'use strict';
 
   // ---------------------------------------------------------------------------
-  // Fuente de umbrales: self.CONFIG en navegador. En Node (tests, backend) el que importa el
-  // módulo puede cargar antes config.js como global; si no, se usan los valores de respaldo
-  // (iguales a AGENTS.md § 4). Mantenerlo así evita acoplar este archivo a una ruta concreta.
+  // Fuente de umbrales: SIEMPRE js/config.js.
+  //  - Navegador y Service Worker: config.js ya se cargó antes (<script defer> / importScripts).
+  //  - Node (backend y tests): no hay <script>, así que se carga el mismo archivo con require.
+  // DEFENSA: no hay números de respaldo aquí. Si en la defensa cambian el radio de la geocerca en
+  // config.js, la app, el servidor y las pruebas usan el valor nuevo (antes el servidor seguía
+  // con 150 m y rechazaba con 422 las visitas que la app sí aceptaba).
   // ---------------------------------------------------------------------------
   function obtenerConfig() {
-    if (raiz.CONFIG) { return raiz.CONFIG; }
-    // DEFENSA: valores de respaldo para que las reglas nunca queden sin umbral.
-    return {
-      RADIO_GEOCERCA_M: 150,
-      PRECISION_MAX_M: 50,
-      MONTO_MINIMO_PEDIDO: 100,
-      MIN_CARACTERES_MOTIVO: 10
-    };
+    if (!raiz.CONFIG && typeof require === 'function') {
+      require('./config.js'); // config.js se registra solo en globalThis.CONFIG
+    }
+    return raiz.CONFIG;
   }
 
   // Códigos de error estandarizados: la UI y el backend los muestran tal cual.
@@ -75,10 +74,12 @@
   // Utilidades numéricas
   // ---------------------------------------------------------------------------
 
-  /** Convierte a número finito; si no lo es regresa `fallback` (por defecto 0). */
-  function numero(valor, fallback) {
-    const n = Number(valor);
-    return Number.isFinite(n) ? n : (fallback === undefined ? 0 : fallback);
+  /** Convierte a número finito; si no lo es regresa `valorSiInvalido` (por defecto 0). */
+  function numero(valor, valorSiInvalido) {
+    const convertido = Number(valor);
+    if (Number.isFinite(convertido)) { return convertido; }
+    if (valorSiInvalido === undefined) { return 0; }
+    return valorSiInvalido;
   }
 
   /** Redondea pesos a centavos (ej. 108.005 → 108.01); evita arrastrar binarios del flotante. */
@@ -225,9 +226,19 @@
       return { valida: errores.length === 0, errores: errores };
     }
 
+    const skusVistos = {};
     items.forEach(function (partida) {
       const producto = (productosPorSku || {})[partida.sku];
       if (!producto) { return; } // ya se reportó en calcularPartida
+
+      // DEFENSA: el mismo SKU en dos partidas permitiría pedir más que el stock (2 × 251 con stock 500).
+      if (skusVistos[partida.sku]) {
+        errores.push({ regla: RN.PRECIO, campo: 'items[' + partida.sku + ']',
+          mensaje: 'El producto ' + partida.sku + ' aparece en más de una partida: junta las cantidades en una sola.' });
+        return;
+      }
+      skusVistos[partida.sku] = true;
+
       const stock = numero(producto.stockDisponible);
       if (partida.cantidad > stock) {
         errores.push({ regla: RN.PRECIO, campo: 'items[' + partida.sku + '].cantidad',
@@ -319,61 +330,73 @@
   // ---------------------------------------------------------------------------
 
   /**
-   * Valida que la visita tenga evidencia de presencia válida (coordenadas aceptadas o Plan B
-   * con justificación + código de tienda que exista, esté activo y coincida con la tienda elegida).
+   * ¿Las coordenadas sirven como evidencia? Deben existir y tener precisión <= PRECISION_MAX_M.
+   * @param {Object|null} coordenadas { lat, lng, precisionMetros }
+   * @returns {boolean}
    */
-  function validarEvidenciaPresencia(registroVisita, tienda) {
-    const CONFIG = obtenerConfig();
+  function tieneGpsConfiable(coordenadas) {
+    if (!coordenadas) { return false; }
+    const latitudValida = Number.isFinite(numero(coordenadas.lat, NaN));
+    const longitudValida = Number.isFinite(numero(coordenadas.lng, NaN));
+    const precision = numero(coordenadas.precisionMetros, Infinity);
+    return latitudValida && longitudValida && precision <= numero(obtenerConfig().PRECISION_MAX_M);
+  }
+
+  /**
+   * Camino A de RN-01/RN-02: hay GPS confiable.
+   * DEFENSA: la geocerca se RECALCULA aquí con Haversine; no se confía en la `validacionGeocerca`
+   * que manda el cliente. Así el backend rechaza una visita a 5 km marcada como "en_sitio".
+   * @param {Object} registro registroVisita con coordenadas, validacionGeocerca y motivoFueraRango
+   * @param {Object} tienda tienda del catálogo (latitudRef, longitudRef)
+   * @returns {Array<{regla, campo, mensaje}>} errores encontrados
+   */
+  function validarPresenciaConGps(registro, tienda) {
     const errores = [];
-    if (!tienda) {
-      errores.push({ regla: RN.EVIDENCIA, campo: 'idTienda',
-        mensaje: 'Debes seleccionar una tienda válida antes de cerrar la visita.' });
-      return { valida: false, errores: errores };
-    }
-    if (!tienda.activo) {
-      errores.push({ regla: RN.EVIDENCIA, campo: 'idTienda',
-        mensaje: 'La tienda "' + (tienda.nombreTienda || tienda.idTienda) +
-          '" está inactiva y no acepta visitas.' });
-    }
+    const calculada = evaluarGeocerca(registro.coordenadas, tienda);
 
-    const registro = registroVisita || {};
-    const coordenadas = registro.coordenadas;
-    const validacion = registro.validacionGeocerca;
-
-    const tieneCoordenadas = Boolean(coordenadas &&
-      Number.isFinite(numero(coordenadas.lat, NaN)) &&
-      Number.isFinite(numero(coordenadas.lng, NaN)));
-    const precisionAceptable = tieneCoordenadas &&
-      numero(coordenadas.precisionMetros, Infinity) <= numero(CONFIG.PRECISION_MAX_M);
-
-    // Camino A: coordenadas con precisión aceptable → en_sitio o fuera_rango (con motivo).
-    if (tieneCoordenadas && precisionAceptable) {
-      if (validacion === VALIDACION_GEOCERCA.FUERA_RANGO) {
-        const motivo = texto(registro.motivoFueraRango);
-        const minimo = numero(CONFIG.MIN_CARACTERES_MOTIVO);
-        if (motivo.length < minimo) {
-          errores.push({ regla: RN.GEOCERCA, campo: 'motivoFueraRango',
-            mensaje: 'Escribe el motivo de atender fuera de la geocerca (mínimo ' + minimo + ' caracteres).' });
-        }
-      } else if (validacion !== VALIDACION_GEOCERCA.EN_SITIO) {
-        errores.push({ regla: RN.GEOCERCA, campo: 'validacionGeocerca',
-          mensaje: 'Con GPS de buena precisión la visita debe quedar "en_sitio" o "fuera_rango" con motivo.' });
-      }
-      return { valida: errores.length === 0, errores: errores };
+    if (registro.validacionGeocerca !== calculada.validacionGeocerca) {
+      errores.push({ regla: RN.GEOCERCA, campo: 'validacionGeocerca',
+        mensaje: 'La geocerca declarada ("' + registro.validacionGeocerca + '") no coincide con la ' +
+          'calculada ("' + calculada.validacionGeocerca + '", distancia: ' +
+          describirDistancia(calculada.distanciaMetros) + ').' });
+      return errores;
     }
 
-    // Camino B: Plan B obligatorio.
+    // RN-02: fuera de la geocerca se exige un motivo con un mínimo de caracteres.
+    const minimoCaracteres = numero(obtenerConfig().MIN_CARACTERES_MOTIVO);
+    if (calculada.exigeMotivo && texto(registro.motivoFueraRango).length < minimoCaracteres) {
+      errores.push({ regla: RN.GEOCERCA, campo: 'motivoFueraRango',
+        mensaje: 'Escribe el motivo de atender fuera de la geocerca (mínimo ' + minimoCaracteres + ' caracteres).' });
+    }
+    return errores;
+  }
+
+  /** Texto de la distancia para los mensajes de error ("87 m" o "desconocida"). */
+  function describirDistancia(distanciaMetros) {
+    if (distanciaMetros === null) { return 'desconocida'; }
+    return distanciaMetros + ' m';
+  }
+
+  /**
+   * Camino B de RN-01: sin GPS confiable el Plan B es obligatorio (justificación + código de tienda).
+   * @param {Object} registro registroVisita con planB y validacionGeocerca
+   * @param {Object} tienda tienda seleccionada; el código capturado debe coincidir con su idTienda
+   * @returns {Array<{regla, campo, mensaje}>} errores encontrados
+   */
+  function validarPlanB(registro, tienda) {
+    const errores = [];
     const planB = registro.planB;
     if (!planB) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'planB',
         mensaje: 'Sin GPS confiable: captura el Plan B con la justificación y el código de la tienda.' });
-      return { valida: false, errores: errores };
+      return errores;
     }
     if (JUSTIFICACIONES_PLAN_B.indexOf(texto(planB.justificacion)) === -1) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'planB.justificacion',
         mensaje: 'Elige una justificación válida del Plan B.' });
     }
 
+    // DEFENSA RN-01: el código debe coincidir con la tienda elegida (que además existe y está activa).
     const codigo = texto(planB.codigoTiendaCapturado);
     if (!codigo) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'planB.codigoTiendaCapturado',
@@ -384,11 +407,38 @@
           tienda.idTienda + ').' });
     }
 
-    if (validacion !== VALIDACION_GEOCERCA.MANUAL) {
+    if (registro.validacionGeocerca !== VALIDACION_GEOCERCA.MANUAL) {
       errores.push({ regla: RN.GEOCERCA, campo: 'validacionGeocerca',
         mensaje: 'Sin GPS confiable, validacionGeocerca debe ser "manual".' });
     }
+    return errores;
+  }
 
+  /**
+   * RN-01 + RN-02: la visita necesita evidencia de presencia (GPS confiable dentro de la geocerca,
+   * fuera de ella con motivo, o Plan B) en una tienda activa.
+   * @param {Object} registroVisita registro con coordenadas / planB / validacionGeocerca
+   * @param {Object} tienda tienda del catálogo ya resuelta por el llamador
+   * @returns {{ valida: boolean, errores: Array<{regla, campo, mensaje}> }}
+   */
+  function validarEvidenciaPresencia(registroVisita, tienda) {
+    if (!tienda) {
+      return { valida: false, errores: [{ regla: RN.EVIDENCIA, campo: 'idTienda',
+        mensaje: 'Debes seleccionar una tienda válida antes de cerrar la visita.' }] };
+    }
+    let errores = [];
+    if (!tienda.activo) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'idTienda',
+        mensaje: 'La tienda "' + (tienda.nombreTienda || tienda.idTienda) +
+          '" está inactiva y no acepta visitas.' });
+    }
+
+    const registro = registroVisita || {};
+    if (tieneGpsConfiable(registro.coordenadas)) {
+      errores = errores.concat(validarPresenciaConGps(registro, tienda));
+    } else {
+      errores = errores.concat(validarPlanB(registro, tienda));
+    }
     return { valida: errores.length === 0, errores: errores };
   }
 
@@ -433,48 +483,44 @@
    */
   function validarVisita(visita, tienda, productosPorSku) {
     const errores = [];
-    const v = visita || {};
+    const datosVisita = visita || {};
 
-    // RN-01 + tienda activa + idTienda coherente.
-    const evidencia = validarEvidenciaPresencia(v.registroVisita, tienda);
+    // RN-01 + RN-02 + tienda activa + idTienda coherente.
+    const evidencia = validarEvidenciaPresencia(datosVisita.registroVisita, tienda);
     errores.push.apply(errores, evidencia.errores);
 
-    if (tienda && v.idTienda && tienda.idTienda !== v.idTienda) {
+    if (tienda && datosVisita.idTienda && tienda.idTienda !== datosVisita.idTienda) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'idTienda',
         mensaje: 'La tienda recibida (' + tienda.idTienda +
-          ') no coincide con la tienda de la visita (' + v.idTienda + ').' });
+          ') no coincide con la tienda de la visita (' + datosVisita.idTienda + ').' });
     }
 
     // RN-03: recalcular precios desde el catálogo; descartar lo que mandó el cliente.
-    const pedidoRecalculado = v.pedido ? calcularPedido(v.pedido, productosPorSku) : null;
+    const pedidoRecalculado = datosVisita.pedido ? calcularPedido(datosVisita.pedido, productosPorSku) : null;
     if (pedidoRecalculado) {
       errores.push.apply(errores, pedidoRecalculado.errores);
-    }
 
-    // Mínimos del pedido (si el preventista eligió hacer pedido).
-    if (pedidoRecalculado) {
-      const mins = validarMinimos(pedidoRecalculado, productosPorSku, { exigirPedido: true });
-      errores.push.apply(errores, mins.errores);
-    }
+      // Mínimos del pedido (si el preventista eligió hacer pedido).
+      const minimos = validarMinimos(pedidoRecalculado, productosPorSku, { exigirPedido: true });
+      errores.push.apply(errores, minimos.errores);
 
-    // RN-04: límite de crédito con el total RECALCULADO (no el enviado).
-    if (pedidoRecalculado && v.pedido) {
+      // RN-04: límite de crédito con el total RECALCULADO (no el enviado).
       const pedidoParaCredito = {
-        metodoPago: v.pedido.metodoPago,
+        metodoPago: datosVisita.pedido.metodoPago,
         totalPedido: pedidoRecalculado.totalPedido
       };
       const credito = validarCredito(pedidoParaCredito, tienda);
       errores.push.apply(errores, credito.errores);
 
       // Método de pago válido.
-      if ([METODOS_PAGO.CONTADO, METODOS_PAGO.CREDITO].indexOf(v.pedido.metodoPago) === -1) {
+      if ([METODOS_PAGO.CONTADO, METODOS_PAGO.CREDITO].indexOf(datosVisita.pedido.metodoPago) === -1) {
         errores.push({ regla: RN.PRECIO, campo: 'metodoPago',
           mensaje: 'Elige un método de pago: contado o crédito.' });
       }
     }
 
     // RN-05: anaquel obligatorio en toda visita.
-    const anaquel = validarAnaquel(v.observacionesAnaquel);
+    const anaquel = validarAnaquel(datosVisita.observacionesAnaquel);
     errores.push.apply(errores, anaquel.errores);
 
     return {

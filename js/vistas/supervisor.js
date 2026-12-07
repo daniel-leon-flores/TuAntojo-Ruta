@@ -3,8 +3,8 @@
  * Responsable: Integrante 4 – philarvz – Reglas de negocio y panel
  * Propósito: Indicadores del día (visitas, geocerca, exhibidores, pendientes), consolidado por SKU
  *            para almacén y fuente de los datos (local / servidor + hora de actualización).
- *            Lee la bitácora local (IndexedDB, nunca el servidor) y, si el usuario lo pide,
- *            combina con GET /api/visitas y GET /api/consolidado (Network First en el SW).
+ *            Siempre usa los datos locales (IndexedDB) y, si el usuario lo pide, los combina con
+ *            GET /api/visitas (Network First en el SW) sin contar dos veces la misma visita.
  * Requisitos que cubre: Sección 6 de AGENTS.md (panel), Fase 3 · entregable 5
  *                       (gráficas en CSS/SVG puro, sin librerías)
  */
@@ -14,6 +14,10 @@
   const UI = raiz.UI;
   const Util = raiz.Util;
   const Reglas = raiz.Reglas;
+  const DB = raiz.DB;
+
+  // Valores de la cabecera `x-sw-fuente` que pone sw.js (sin cabecera = respuesta de la red).
+  const FUENTE_SW = { COPIA: 'cache', SIN_COPIA: 'sin-copia' };
 
   let contenedor = null;
   let cancelarSuscripcion = null;
@@ -22,49 +26,113 @@
   function $(selector) { return contenedor ? contenedor.querySelector(selector) : null; }
 
   // ---------------------------------------------------------------------------
-  // Lectura de datos
+  // Lectura de datos locales (IndexedDB)
   // ---------------------------------------------------------------------------
 
-  /** Lee los resúmenes de bitácora_local de la fecha (America/Mexico_City). */
+  /** Resúmenes de bitacora_local del día (America/Mexico_City). */
   function leerBitacoraDelDia(fecha) {
-    return raiz.DB.obtenerTodos(raiz.DB.STORES.BITACORA).then(function (resumenes) {
+    return DB.obtenerTodos(DB.STORES.BITACORA).then(function (resumenes) {
       return resumenes.filter(function (resumen) {
         return Util.diaMX(resumen.fecha || resumen.fechaCreacion) === fecha;
       });
     });
   }
 
-  /** Lee visitas del Outbox (incluye el pedido con items para el consolidado por SKU). */
+  /** Visitas completas del Outbox del día (traen las partidas del pedido y la foto). */
   function leerVisitasOutboxDelDia(fecha) {
-    return raiz.DB.obtenerTodos(raiz.DB.STORES.OUTBOX).then(function (visitas) {
+    return DB.obtenerTodos(DB.STORES.OUTBOX).then(function (visitas) {
       return visitas.filter(function (visita) {
         return Util.diaMX(visita.fechaCreacion) === fecha;
       });
     });
   }
 
-  /** Descarga el consolidado del servidor (Network First en el SW). Nunca lanza: regresa null. */
-  function pedirConsolidadoServidor(fecha) {
-    return Util.fetchConTimeout(Util.urlApi('consolidado') + '?fecha=' + encodeURIComponent(fecha))
-      .then(function (respuesta) {
-        if (!respuesta.ok) { return null; }
-        return respuesta.json();
-      })
-      .catch(function (error) {
-        console.warn('[SUPERVISOR] Sin consolidado del servidor:', error.message);
-        return null;
-      });
-  }
+  // ---------------------------------------------------------------------------
+  // Lectura de datos del servidor (GET /api/visitas, Network First en el SW)
+  // ---------------------------------------------------------------------------
 
+  /**
+   * Visitas del día en el servidor (sin fotos). Nunca lanza.
+   * DEFENSA: se lee la cabecera `x-sw-fuente` para decirle al supervisor si el dato es EN VIVO o una
+   * copia guardada por el Service Worker (y de qué hora), como pide la sección 6.
+   * @param {string} fecha AAAA-MM-DD
+   * @returns {Promise<{ visitas: Array|null, descripcion: string }>}
+   */
   function pedirVisitasServidor(fecha) {
     return Util.fetchConTimeout(Util.urlApi('visitas') + '?fecha=' + encodeURIComponent(fecha))
       .then(function (respuesta) {
-        if (!respuesta.ok) { return []; }
-        return respuesta.json();
+        const fuente = respuesta.headers.get('x-sw-fuente');
+        if (fuente === FUENTE_SW.SIN_COPIA) {
+          return { visitas: null, descripcion: 'servidor no disponible (sin conexión y sin copia guardada)' };
+        }
+        if (!respuesta.ok) {
+          return { visitas: null, descripcion: 'servidor no disponible (HTTP ' + respuesta.status + ')' };
+        }
+        return respuesta.json().then(function (visitas) {
+          return { visitas: visitas, descripcion: describirFuenteServidor(respuesta, fuente) };
+        });
       })
       .catch(function (error) {
         console.warn('[SUPERVISOR] Sin visitas del servidor:', error.message);
-        return null;
+        return { visitas: null, descripcion: 'servidor no disponible (' + error.message + ')' };
+      });
+  }
+
+  /** "servidor (en vivo)" o "servidor (copia guardada sin conexión, del <fecha y hora>)". */
+  function describirFuenteServidor(respuesta, fuente) {
+    if (fuente !== FUENTE_SW.COPIA) { return 'servidor (en vivo)'; }
+    const guardadaEn = Number(respuesta.headers.get('x-sw-timestamp'));
+    return 'servidor (copia guardada sin conexión, del ' + Util.fechaHoraMX(new Date(guardadaEn).toISOString()) + ')';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Combinación local + servidor
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Une dos listas de visitas (o resúmenes) por idVisita, sin duplicar.
+   * DEFENSA: una visita ya sincronizada está en los DOS lados; si se sumaran ambas listas se
+   * contaría dos veces. Lo local gana porque trae el estatusSync real y la foto.
+   */
+  function unirPorIdVisita(listaServidor, listaLocal) {
+    const porId = {};
+    listaServidor.forEach(function (elemento) { porId[elemento.idVisita] = elemento; });
+    listaLocal.forEach(function (elemento) { porId[elemento.idVisita] = elemento; });
+    return Object.keys(porId).map(function (idVisita) { return porId[idVisita]; });
+  }
+
+  /** Convierte una visita del servidor al mismo resumen que guarda bitacora_local. */
+  function resumirVisitaServidor(visita) {
+    const resumen = DB.resumenParaBitacora(visita);
+    const anaquel = visita.observacionesAnaquel || {};
+    // Si está en el servidor, está sincronizada (el documento trae el estatus con que se envió).
+    resumen.estatusSync = DB.ESTADOS_SYNC.SINCRONIZADO;
+    // El servidor quita la foto del listado, pero avisa si la tiene.
+    resumen.tieneFoto = Boolean(anaquel.tieneFoto);
+    return resumen;
+  }
+
+  /**
+   * Lee y combina todo lo que necesita el panel.
+   * @param {string} fecha AAAA-MM-DD
+   * @param {boolean} usarServidor true si el supervisor marcó "Combinar con datos del servidor"
+   * @returns {Promise<{ resumenes: Array, visitas: Array, fuentes: string[] }>}
+   */
+  function leerDatosDelPanel(fecha, usarServidor) {
+    let promesaServidor = Promise.resolve({ visitas: null, descripcion: null });
+    if (usarServidor) { promesaServidor = pedirVisitasServidor(fecha); }
+
+    return Promise.all([leerBitacoraDelDia(fecha), leerVisitasOutboxDelDia(fecha), promesaServidor])
+      .then(function (datos) {
+        const servidor = datos[2];
+        const visitasServidor = servidor.visitas || [];
+        const fuentes = ['este dispositivo (IndexedDB)'];
+        if (servidor.descripcion) { fuentes.push(servidor.descripcion); }
+        return {
+          resumenes: unirPorIdVisita(visitasServidor.map(resumirVisitaServidor), datos[0]),
+          visitas: unirPorIdVisita(visitasServidor, datos[1]),
+          fuentes: fuentes
+        };
       });
   }
 
@@ -72,27 +140,27 @@
   // Cálculo de indicadores
   // ---------------------------------------------------------------------------
 
-  /** Agrupa resúmenes por categoría y devuelve un diccionario clave → cantidad. */
+  /** Agrupa resúmenes por un campo y devuelve un diccionario valor → cantidad. */
   function contarPorCampo(resumenes, campo) {
     const totales = {};
-    resumenes.forEach(function (r) {
-      const valor = r && r[campo] ? r[campo] : 'sin_dato';
+    resumenes.forEach(function (resumen) {
+      const valor = resumen[campo] || 'sin_dato';
       totales[valor] = (totales[valor] || 0) + 1;
     });
     return totales;
   }
 
-  /** Suma el total de pedidos y agrupa por método de pago (contado vs crédito). */
+  /** Suma el total de pedidos y lo separa por método de pago (contado vs crédito), en centavos. */
   function sumarMontos(resumenes) {
     let totalCentavos = 0;
     let contadoCentavos = 0;
     let creditoCentavos = 0;
-    resumenes.forEach(function (r) {
-      const centavos = Math.round((Number(r.totalPedido) || 0) * 100);
+    resumenes.forEach(function (resumen) {
+      const centavos = Math.round((Number(resumen.totalPedido) || 0) * 100);
       totalCentavos += centavos;
-      if (r.metodoPago === Reglas.METODOS_PAGO.CREDITO) {
+      if (resumen.metodoPago === Reglas.METODOS_PAGO.CREDITO) {
         creditoCentavos += centavos;
-      } else if (r.metodoPago === Reglas.METODOS_PAGO.CONTADO) {
+      } else if (resumen.metodoPago === Reglas.METODOS_PAGO.CONTADO) {
         contadoCentavos += centavos;
       }
     });
@@ -103,28 +171,36 @@
     };
   }
 
-  /** Lista de exhibidores que requieren mantenimiento (con miniatura si hay foto). */
+  /** Exhibidores que requieren mantenimiento, del más reciente al más antiguo. */
   function obtenerMantenimientos(resumenes) {
     return resumenes
-      .filter(function (r) { return r.requiereMantenimiento; })
+      .filter(function (resumen) { return resumen.requiereMantenimiento; })
       .sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
   }
 
-  /** Suma por SKU desde el Outbox local (incluye los items detallados). */
-  function consolidarPorSku(visitasOutbox) {
+  /** Diccionario idVisita → foto (solo las visitas locales la tienen; el servidor no la lista). */
+  function fotosPorVisita(visitas) {
+    const fotos = {};
+    visitas.forEach(function (visita) {
+      const anaquel = visita.observacionesAnaquel || {};
+      const foto = anaquel.evidenciaFotoBase64;
+      if (typeof foto === 'string' && foto.indexOf('data:image/') === 0) {
+        fotos[visita.idVisita] = foto;
+      }
+    });
+    return fotos;
+  }
+
+  /** Suma piezas, importe y número de pedidos por SKU (consolidado para almacén). */
+  function consolidarPorSku(visitas) {
     const porSku = {};
-    visitasOutbox.forEach(function (visita) {
+    visitas.forEach(function (visita) {
       if (!visita.pedido || !Array.isArray(visita.pedido.items)) { return; }
       visita.pedido.items.forEach(function (item) {
         if (!porSku[item.sku]) {
           const producto = productosPorSku[item.sku] || {};
-          porSku[item.sku] = {
-            sku: item.sku,
-            nombre: producto.nombre || item.sku,
-            cantidadTotal: 0,
-            montoCentavos: 0,
-            pedidos: 0
-          };
+          porSku[item.sku] = { sku: item.sku, nombre: producto.nombre || item.sku,
+            cantidadTotal: 0, montoCentavos: 0, pedidos: 0 };
         }
         porSku[item.sku].cantidadTotal += Number(item.cantidad) || 0;
         porSku[item.sku].montoCentavos += Math.round((Number(item.subtotal) || 0) * 100);
@@ -133,56 +209,26 @@
     });
     return Object.keys(porSku).map(function (sku) {
       const fila = porSku[sku];
-      return {
-        sku: fila.sku,
-        nombre: fila.nombre,
-        cantidadTotal: fila.cantidadTotal,
-        montoTotal: fila.montoCentavos / 100,
-        pedidos: fila.pedidos
-      };
+      return { sku: fila.sku, nombre: fila.nombre, cantidadTotal: fila.cantidadTotal,
+        montoTotal: fila.montoCentavos / 100, pedidos: fila.pedidos };
     }).sort(function (a, b) { return b.cantidadTotal - a.cantidadTotal; });
-  }
-
-  /** Combina el consolidado local con el del servidor por SKU, sin duplicar lo que ya era local. */
-  function fusionarConsolidados(local, servidor) {
-    if (!servidor || !Array.isArray(servidor.productos)) { return local; }
-    const porSku = {};
-    local.forEach(function (fila) { porSku[fila.sku] = fila; });
-    servidor.productos.forEach(function (fila) {
-      if (porSku[fila.sku]) {
-        porSku[fila.sku] = {
-          sku: fila.sku,
-          nombre: porSku[fila.sku].nombre || fila.nombre,
-          cantidadTotal: Math.max(porSku[fila.sku].cantidadTotal, fila.cantidadTotal),
-          montoTotal: Math.max(porSku[fila.sku].montoTotal, fila.montoTotal),
-          pedidos: Math.max(porSku[fila.sku].pedidos, fila.pedidos)
-        };
-      } else {
-        porSku[fila.sku] = {
-          sku: fila.sku, nombre: fila.nombre, cantidadTotal: fila.cantidadTotal,
-          montoTotal: fila.montoTotal, pedidos: fila.pedidos
-        };
-      }
-    });
-    return Object.keys(porSku).map(function (sku) { return porSku[sku]; })
-      .sort(function (a, b) { return b.cantidadTotal - a.cantidadTotal; });
   }
 
   // ---------------------------------------------------------------------------
   // Pintado (gráficas en CSS puro)
   // ---------------------------------------------------------------------------
 
-  /** Genera una gráfica de barras horizontales con proporciones calculadas en CSS. */
+  /** Gráfica de barras horizontales: el ancho de cada barra es su porcentaje (CSS, sin librerías). */
   function pintarGraficaBarras(selector, datos, etiquetas) {
     const elemento = $(selector);
     if (!elemento) { return; }
-    const entradas = Object.keys(datos);
-    if (entradas.length === 0) {
+    const claves = Object.keys(datos);
+    if (claves.length === 0) {
       elemento.innerHTML = '<p class="vista-subtitulo">Sin datos para esta fecha.</p>';
       return;
     }
-    const total = entradas.reduce(function (suma, k) { return suma + datos[k]; }, 0);
-    const html = entradas.map(function (clave) {
+    const total = claves.reduce(function (suma, clave) { return suma + datos[clave]; }, 0);
+    elemento.innerHTML = claves.map(function (clave) {
       const cantidad = datos[clave];
       const porcentaje = total === 0 ? 0 : Math.round((cantidad / total) * 100);
       const etiqueta = (etiquetas && etiquetas[clave]) || clave;
@@ -191,22 +237,31 @@
         '%" role="img" aria-label="' + cantidad + ' de ' + total + '"></span></span>' +
         '<span class="barra-valor">' + cantidad + ' (' + porcentaje + '%)</span></div>';
     }).join('');
-    elemento.innerHTML = html;
   }
 
-  function pintarMantenimientos(lista) {
+  /** Miniatura de la foto si está en este dispositivo; si no, un ícono que dice dónde está. */
+  function htmlFotoMantenimiento(resumen, fotos) {
+    const foto = fotos[resumen.idVisita];
+    if (foto) {
+      return '<img class="mant-miniatura" src="' + UI.escaparHtml(foto) + '" alt="Foto del exhibidor de ' +
+        UI.escaparHtml(resumen.nombreTienda || resumen.idTienda) + '">';
+    }
+    if (resumen.tieneFoto) {
+      return '<span class="mant-chip" title="La foto está en el servidor">📸</span>';
+    }
+    return '<span class="mant-chip mant-sin-foto" title="Sin foto">📷✗</span>';
+  }
+
+  function pintarMantenimientos(lista, fotos) {
     if (lista.length === 0) {
       $('#sup-mantenimiento').innerHTML = '<li class="vista-subtitulo">Ningún exhibidor requiere mantenimiento hoy.</li>';
       return;
     }
     $('#sup-mantenimiento').innerHTML = lista.map(function (resumen) {
-      const hora = Util.horaMX(resumen.fecha);
-      const foto = resumen.tieneFoto
-        ? '<span class="mant-chip" aria-label="Tiene foto">📸</span>'
-        : '<span class="mant-chip mant-sin-foto" aria-label="Sin foto">📷✗</span>';
-      return '<li class="tarjeta mant">' + foto +
+      return '<li class="tarjeta mant">' + htmlFotoMantenimiento(resumen, fotos) +
         '<div><strong>' + UI.escaparHtml(resumen.nombreTienda || resumen.idTienda) + '</strong>' +
-        '<small>' + UI.escaparHtml(resumen.estadoExhibidor || '—') + ' · ' + hora + '</small></div></li>';
+        '<small>' + UI.escaparHtml(resumen.estadoExhibidor || '—') + ' · ' + Util.horaMX(resumen.fecha) +
+        '</small></div></li>';
     }).join('');
   }
 
@@ -215,10 +270,10 @@
       $('#sup-consolidado').innerHTML = '<p class="vista-subtitulo">Sin pedidos aún para esta fecha.</p>';
       return;
     }
-    const totalesGenerales = lista.reduce(function (acum, fila) {
-      acum.cantidad += fila.cantidadTotal;
-      acum.monto += fila.montoTotal;
-      return acum;
+    const totalesGenerales = lista.reduce(function (acumulado, fila) {
+      acumulado.cantidad += fila.cantidadTotal;
+      acumulado.monto += fila.montoTotal;
+      return acumulado;
     }, { cantidad: 0, monto: 0 });
 
     const filas = lista.map(function (fila) {
@@ -238,10 +293,6 @@
       '<th class="numero">' + Util.formatoMoneda(totalesGenerales.monto) + '</th></tr></tfoot></table>';
   }
 
-  // ---------------------------------------------------------------------------
-  // Carga completa del panel
-  // ---------------------------------------------------------------------------
-
   const ETIQUETAS_GEOCERCA = {
     en_sitio: '✅ En sitio',
     fuera_rango: '⚠️ Fuera de rango',
@@ -256,57 +307,39 @@
     sin_dato: '— Sin dato'
   };
 
+  /** Tarjetas de números grandes: visitas, pendientes, monto vendido y mantenimientos. */
+  function pintarIndicadores(resumenes, mantenimientos) {
+    const montos = sumarMontos(resumenes);
+    const pendientes = resumenes.filter(function (resumen) {
+      return resumen.estatusSync === DB.ESTADOS_SYNC.PENDIENTE;
+    }).length;
+    $('#sup-kpi-visitas').textContent = String(resumenes.length);
+    $('#sup-kpi-pendientes').textContent = pendientes + ' pendiente(s) por sincronizar';
+    $('#sup-kpi-monto').textContent = Util.formatoMoneda(montos.total);
+    $('#sup-kpi-pagos').textContent = 'Contado: ' + Util.formatoMoneda(montos.contado) +
+      ' · Crédito: ' + Util.formatoMoneda(montos.credito);
+    $('#sup-kpi-mant').textContent = String(mantenimientos.length);
+  }
+
+  /** Pinta todo el panel con los datos ya combinados (local + servidor). */
+  function pintarPanel(datos) {
+    if (!contenedor) { return; } // el usuario cambió de vista mientras se leían los datos
+    const mantenimientos = obtenerMantenimientos(datos.resumenes);
+    pintarIndicadores(datos.resumenes, mantenimientos);
+    pintarGraficaBarras('#sup-barras-geocerca',
+      contarPorCampo(datos.resumenes, 'validacionGeocerca'), ETIQUETAS_GEOCERCA);
+    pintarGraficaBarras('#sup-barras-exhibidor',
+      contarPorCampo(datos.resumenes, 'estadoExhibidor'), ETIQUETAS_EXHIBIDOR);
+    pintarMantenimientos(mantenimientos, fotosPorVisita(datos.visitas));
+    pintarConsolidado(consolidarPorSku(datos.visitas));
+    $('#sup-fuente').textContent = 'Fuente: ' + datos.fuentes.join(' + ') +
+      ' · Actualizado: ' + Util.fechaHoraMX(new Date().toISOString());
+  }
+
   function cargarPanel() {
     const fecha = $('#sup-fecha').value || Util.diaMX(new Date().toISOString());
-    const usarServidor = $('#sup-usar-servidor').checked;
-    const promesasLocales = Promise.all([
-      leerBitacoraDelDia(fecha),
-      leerVisitasOutboxDelDia(fecha)
-    ]);
-    const promesaServidor = usarServidor
-      ? Promise.all([pedirVisitasServidor(fecha), pedirConsolidadoServidor(fecha)])
-      : Promise.resolve([null, null]);
-
-    Promise.all([promesasLocales, promesaServidor])
-      .then(function (datos) {
-        if (!contenedor) { return; }
-        const resumenes = datos[0][0];
-        const visitasOutbox = datos[0][1];
-        const visitasServidor = datos[1][0];
-        const consolidadoServidor = datos[1][1];
-
-        // KPIs básicos
-        const montos = sumarMontos(resumenes);
-        $('#sup-kpi-visitas').textContent = String(resumenes.length);
-        $('#sup-kpi-pendientes').textContent = resumenes.filter(function (r) {
-          return r.estatusSync === raiz.DB.ESTADOS_SYNC.PENDIENTE;
-        }).length + ' pendiente(s) por sincronizar';
-        $('#sup-kpi-monto').textContent = Util.formatoMoneda(montos.total);
-        $('#sup-kpi-pagos').textContent = 'Contado: ' + Util.formatoMoneda(montos.contado) +
-          ' · Crédito: ' + Util.formatoMoneda(montos.credito);
-        const mantenimientos = obtenerMantenimientos(resumenes);
-        $('#sup-kpi-mant').textContent = String(mantenimientos.length);
-
-        // Distribuciones
-        pintarGraficaBarras('#sup-barras-geocerca',
-          contarPorCampo(resumenes, 'validacionGeocerca'), ETIQUETAS_GEOCERCA);
-        pintarGraficaBarras('#sup-barras-exhibidor',
-          contarPorCampo(resumenes, 'estadoExhibidor'), ETIQUETAS_EXHIBIDOR);
-        pintarMantenimientos(mantenimientos);
-
-        // Consolidado por SKU: local + servidor cuando aplique.
-        const consolidadoLocal = consolidarPorSku(visitasOutbox);
-        const consolidadoFinal = usarServidor
-          ? fusionarConsolidados(consolidadoLocal, consolidadoServidor)
-          : consolidadoLocal;
-        pintarConsolidado(consolidadoFinal);
-
-        // Fuente visible y hora.
-        const fuentes = ['local'];
-        if (usarServidor && (visitasServidor || consolidadoServidor)) { fuentes.push('servidor'); }
-        $('#sup-fuente').textContent = 'Fuente: ' + fuentes.join(' + ') +
-          ' · Actualizado: ' + Util.fechaHoraMX(new Date().toISOString());
-      })
+    leerDatosDelPanel(fecha, $('#sup-usar-servidor').checked)
+      .then(pintarPanel)
       .catch(function (error) {
         console.error('[SUPERVISOR] No se pudo armar el panel:', error);
         UI.toast('No se pudo cargar el panel: ' + error.message, 'error');
@@ -320,7 +353,7 @@
   function cargarCatalogoProductos() {
     return raiz.Catalogos.obtenerProductos().then(function (lista) {
       productosPorSku = {};
-      (lista || []).forEach(function (p) { productosPorSku[p.sku] = p; });
+      (lista || []).forEach(function (producto) { productosPorSku[producto.sku] = producto; });
     });
   }
 
