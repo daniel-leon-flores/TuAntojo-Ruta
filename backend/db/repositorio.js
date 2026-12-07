@@ -12,6 +12,7 @@ const baseDatos = require('./conexion');
 
 const ZONA_HORARIA = 'America/Mexico_City';
 const RUTA_FOTO = '{observacionesAnaquel,evidenciaFotoBase64}';
+const RUTA_SELFIE = '{registroVisita,planB,selfieBase64}';
 
 // Las columnas se renombran con comillas ("idTienda") para que el resultado ya tenga forma de JSON de la API.
 const COLUMNAS_ESTABLECIMIENTO = `
@@ -117,12 +118,16 @@ function obtenerVisita(idVisita) {
     .then(function (resultado) { return resultado.filas.length ? resultado.filas[0].documento : null; });
 }
 
-/** Listado SIN fotos: PostgreSQL quita la foto del JSONB y avisa si había una (tieneFoto). */
+/**
+ * Listado SIN fotos: PostgreSQL quita del JSONB la foto del exhibidor y la selfie del Plan B, y avisa si
+ * había alguna (tieneFoto / tieneSelfie). Así el listado no manda cientos de KB por visita.
+ */
 function listarVisitas(fecha) {
   const filtroDia = fecha ? 'WHERE (fecha_creacion AT TIME ZONE $2)::date = $1::date' : '';
   const sql = `
-    SELECT (documento #- '${RUTA_FOTO}') AS documento,
-           (documento #>> '${RUTA_FOTO}') IS NOT NULL AS "tieneFoto"
+    SELECT ((documento #- '${RUTA_FOTO}') #- '${RUTA_SELFIE}') AS documento,
+           (documento #>> '${RUTA_FOTO}') IS NOT NULL AS "tieneFoto",
+           (documento #>> '${RUTA_SELFIE}') IS NOT NULL AS "tieneSelfie"
     FROM visitas ${filtroDia}
     ORDER BY fecha_creacion`;
   const parametros = fecha ? [fecha, ZONA_HORARIA] : [];
@@ -133,9 +138,33 @@ function listarVisitas(fecha) {
         visita.observacionesAnaquel.tieneFoto = fila.tieneFoto;
         visita.observacionesAnaquel.evidenciaFotoBase64 = null;
       }
+      if (visita.registroVisita && visita.registroVisita.planB) {
+        visita.registroVisita.planB.tieneSelfie = fila.tieneSelfie;
+        visita.registroVisita.planB.selfieBase64 = null;
+      }
       return visita;
     });
   });
+}
+
+/**
+ * Suma los totales de los pedidos a crédito ya guardados para una tienda.
+ * DEFENSA RN-04: el `limiteCredito` del catálogo es el TOPE acumulado; cada pedido a crédito baja
+ * lo que la tienda puede volver a pedir a crédito. Esta suma se descuenta antes de validar en el POST.
+ * `idVisitaExcluir` evita contar la propia visita si llega un reenvío con el mismo idVisita.
+ * @param {string} idTienda
+ * @param {string} [idVisitaExcluir]
+ * @returns {Promise<number>} total adeudado en pesos (0 si no hay pedidos a crédito)
+ */
+function sumarCreditoUsado(idTienda, idVisitaExcluir) {
+  const sql = `
+    SELECT COALESCE(SUM((documento -> 'pedido' ->> 'totalPedido')::numeric), 0) AS total
+    FROM visitas
+    WHERE id_tienda = $1
+      AND documento -> 'pedido' ->> 'metodoPago' = 'credito'
+      AND id_visita <> COALESCE($2, '')`;
+  return baseDatos.consultar(sql, [idTienda, idVisitaExcluir || null])
+    .then(function (resultado) { return Number(resultado.filas[0].total) || 0; });
 }
 
 /** Partidas (items) de todos los pedidos del día, para sumar por SKU en el consolidado. */
@@ -163,5 +192,6 @@ module.exports = {
   guardarVisita: guardarVisita,
   obtenerVisita: obtenerVisita,
   listarVisitas: listarVisitas,
-  obtenerItemsDelDia: obtenerItemsDelDia
+  obtenerItemsDelDia: obtenerItemsDelDia,
+  sumarCreditoUsado: sumarCreditoUsado
 };

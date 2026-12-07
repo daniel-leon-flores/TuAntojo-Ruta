@@ -3,7 +3,7 @@
  * Responsable: Integrante 4 – philarvz – Reglas de negocio y panel (pasos 1, 3 y 5)
  *              Integrante 3 – Hardware ético y sincronización (pasos 2 y 4, y el envío al cerrar)
  * Propósito: Asistente (wizard) de 5 pasos, uno por pantalla, con barra de progreso y botones
- *            Regresar / Continuar (solo se avanza al completar el paso actual): 1) tienda, 2) evidencia de presencia (pre-permiso, GPS, Plan B),
+ *            Regresar / Continuar (solo se avanza al completar el paso actual): 1) tienda, 2) evidencia de presencia (pre-permiso, GPS, Plan B con selfie),
  *            3) pedido con RN-03/RN-04, 4) anaquel (pre-permiso, cámara, RN-05/RN-06) y 5) resumen con
  *            checklist de RN y cierre. Todo el cálculo de precios, créditos y validaciones pasa por
  *            self.Reglas (módulo UMD), así no se duplica lógica entre vista, servidor y tests.
@@ -12,8 +12,9 @@
  *                       5.D (hardware ético), Sección 6 de AGENTS.md (asistente)
  *
  * DEFENSA (hardware ético): en este archivo, Geo.solicitar / Geo.mejorarPrecision y Camara.iniciar
- * están SOLO dentro de `leerGps` y `abrirCamara`. Ambas se ejecutan únicamente como `alPermitir`
- * de la tarjeta de pre-permiso, es decir, dentro del clic en "Permitir". Nada se enciende al cargar.
+ * están SOLO dentro de `leerGps`, `abrirCamara` y `abrirCamaraSelfie`. Las tres se ejecutan únicamente
+ * como `alPermitir` de la tarjeta de pre-permiso, es decir, dentro del clic en "Permitir". Nada se
+ * enciende al cargar.
  */
 (function (raiz) {
   'use strict';
@@ -29,7 +30,7 @@
     INICIAL: 'inicial',      // se muestra la tarjeta de pre-permiso
     BUSCANDO: 'buscando',    // leyendo el GPS
     RESULTADO: 'resultado',  // hay lectura utilizable (en sitio / fuera de rango)
-    PLAN_B: 'plan_b'         // sin GPS confiable: justificación + código de tienda
+    PLAN_B: 'plan_b'         // sin GPS confiable: justificación + selfie en la tienda
   };
 
   // Traducción del error de Geo a la justificación del Plan B (valores de AGENTS.md 3.3).
@@ -55,6 +56,11 @@
   let tiendas = [];
   let productos = [];
   let productosPorSku = {};
+  // DEFENSA RN-04: por tienda, cuánto crédito ya debe (suma de visitas a crédito previas, locales y
+  // del servidor). Baja lo mostrado como "disponible" y entra en validarVisita para bloquear un
+  // pedido a crédito que, sumado a lo adeudado, pase del límite del catálogo.
+  let creditoUsadoPorTienda = {};
+  let cancelarSuscripcionSync = null;
   const estado = crearEstadoVacio();
 
   function $(selector) { return contenedor ? contenedor.querySelector(selector) : null; }
@@ -67,6 +73,8 @@
       registroVisita: null,
       // Paso 2: `lectura` guarda las coordenadas leídas para reevaluar la geocerca si cambia la tienda.
       gps: { modo: MODO_GPS.INICIAL, lectura: null },
+      // Selfie del Plan B (RN-01). Vive aparte del registro para no perderla si se reintenta el GPS.
+      selfie: { dataUrl: null, info: null },   // info = { anchoPx, altoPx, pesoKb } (RN-06)
       partidas: [],         // [{ sku, cantidad }]
       metodoPago: Reglas.METODOS_PAGO.CONTADO,
       anaquel: {
@@ -168,10 +176,11 @@
   /** Muestra SOLO la pantalla del paso indicado; los demás pasos conservan lo que se capturó. */
   function irAPaso(indice) {
     const claveAnterior = PASOS[estado.pasoActual].clave;
-    if (claveAnterior === 'anaquel' && indice !== estado.pasoActual) {
-      // DEFENSA (hardware ético): la cámara no se queda encendida al cambiar de pantalla.
+    if ((claveAnterior === 'anaquel' || claveAnterior === 'gps') && indice !== estado.pasoActual) {
+      // DEFENSA (hardware ético): la cámara (foto del exhibidor o selfie) no se queda encendida al cambiar de pantalla.
       cerrarPanelCamara();
       raiz.PrePermiso.ocultar($('#vis-foto-prepermiso'));
+      raiz.PrePermiso.ocultar($('#vis-selfie-prepermiso'));
     }
     estado.pasoActual = indice;
     const claveNueva = PASOS[indice].clave;
@@ -193,6 +202,26 @@
   // ---------------------------------------------------------------------------
   // Paso 1 · Tienda
   // ---------------------------------------------------------------------------
+
+  /** Cuánto crédito YA le debe esa tienda a TuAntojo, excluyendo el borrador actual. */
+  function creditoUsadoDe(idTienda) {
+    if (!idTienda) { return 0; }
+    return Number(creditoUsadoPorTienda[idTienda]) || 0;
+  }
+
+  /** Lo que todavía puede comprar a crédito: `limiteCredito − creditoUsado` (nunca menor a cero). */
+  function creditoDisponibleDe(tienda) {
+    if (!tienda) { return 0; }
+    return Reglas.calcularCreditoDisponible(tienda, creditoUsadoDe(tienda.idTienda));
+  }
+
+  /** Texto corto para la lista: "Crédito disponible: $300 de $1,500". */
+  function textoCreditoDisponible(tienda) {
+    if (!tienda) { return ''; }
+    const disponible = creditoDisponibleDe(tienda);
+    return 'Crédito disponible: ' + Util.formatoMoneda(disponible) + ' de ' +
+      Util.formatoMoneda(tienda.limiteCredito);
+  }
 
   function pintarListaTiendas() {
     const filtro = ($('#vis-buscador').value || '').toLowerCase().trim();
@@ -216,7 +245,7 @@
         '<strong>' + UI.escaparHtml(t.nombreTienda) + '</strong>' +
         '<small>' + UI.escaparHtml(t.idTienda) + ' · ' + UI.escaparHtml(t.propietario || '') +
         (inactiva ? ' · <em>No disponible</em>' : '') + '</small>' +
-        '<small>Crédito: ' + Util.formatoMoneda(t.limiteCredito) + '</small>' +
+        '<small>' + UI.escaparHtml(textoCreditoDisponible(t)) + '</small>' +
         '</button></li>';
     }).join('');
   }
@@ -233,7 +262,7 @@
     $('#vis-tienda-detalle').innerHTML =
       '<strong>' + UI.escaparHtml(tienda.nombreTienda) + '</strong><br>' +
       UI.escaparHtml(tienda.direccion || '') + '<br>' +
-      'Crédito: ' + Util.formatoMoneda(tienda.limiteCredito);
+      UI.escaparHtml(textoCreditoDisponible(tienda));
     pintarListaTiendas();
     alCambiarTienda();
     pintarAvisoCredito();
@@ -265,6 +294,7 @@
     $('#vis-btn-gps-reintentar').hidden = modo !== MODO_GPS.RESULTADO && modo !== MODO_GPS.PLAN_B;
     if (modo !== MODO_GPS.BUSCANDO) { ocultarMensajeGps(); }
     pintarResumenGps();
+    pintarEstadoSelfie();
   }
 
   /** Paso 2 sin lectura todavía: pide tienda o muestra la tarjeta de pre-permiso. */
@@ -372,7 +402,7 @@
       distanciaMetros: null,
       validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
       motivoFueraRango: null,
-      planB: { justificacion: justificacion, codigoTiendaCapturado: ($('#vis-plan-codigo').value || '').trim() }
+      planB: { justificacion: justificacion, selfieBase64: estado.selfie.dataUrl }
     };
     $('#vis-plan-justificacion').value = justificacion;
     pintarPasoGps();
@@ -382,6 +412,8 @@
   /** Botón "Intentar de nuevo": vuelve a la tarjeta de pre-permiso. */
   function reiniciarPasoGps() {
     raiz.Geo.detener();
+    cerrarPanelCamara();
+    raiz.PrePermiso.ocultar($('#vis-selfie-prepermiso'));
     estado.registroVisita = null;
     estado.gps = { modo: MODO_GPS.INICIAL, lectura: null };
     pintarPasoGps();
@@ -413,7 +445,7 @@
   function pintarResumenGps() {
     const resumen = $('#vis-resumen-gps');
     const registro = estado.registroVisita;
-    // Con el código de la tienda no hay nada que resumir: el campo ya está a la vista.
+    // Con Plan B no hay nada que resumir: la selfie ya está a la vista.
     if (!registro || registro.planB) {
       resumen.hidden = true;
       resumen.innerHTML = '';
@@ -428,12 +460,94 @@
     if (registro.motivoFueraRango) {
       partes.push('<dt>Motivo</dt><dd>' + UI.escaparHtml(registro.motivoFueraRango) + '</dd>');
     }
-    if (registro.planB) {
-      partes.push('<dt>Código de la tienda</dt><dd>' +
-        UI.escaparHtml(registro.planB.codigoTiendaCapturado || 'Falta escribirlo') + '</dd>');
-    }
     resumen.hidden = false;
     resumen.innerHTML = partes.join('');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Paso 2 (Plan B) · Selfie en la tienda: pre-permiso → cámara frontal → selfie optimizada (RN-01, RN-06)
+  // ---------------------------------------------------------------------------
+
+  function pintarEstadoSelfie() {
+    const selfie = estado.selfie;
+    const figura = $('#vis-selfie-figura');
+    const etiqueta = $('#vis-selfie-estado');
+    figura.hidden = !selfie.dataUrl;
+    if (selfie.dataUrl && selfie.info) {
+      $('#vis-selfie-imagen').src = selfie.dataUrl;
+      etiqueta.innerHTML = Iconos.html('correcto') + ' Selfie lista (' + selfie.info.pesoKb + ' KB).';
+    } else {
+      etiqueta.innerHTML = Iconos.html('aviso') + ' Falta la selfie: que se vea tu cara y parte de la fachada.';
+    }
+  }
+
+  /** Botón "Tomar selfie": solo muestra la tarjeta de pre-permiso; la cámara sigue apagada. */
+  function pedirPermisoSelfie() {
+    cerrarPanelCamara();
+    if (!raiz.Camara.disponible()) {
+      UI.toast('No se puede abrir la cámara aquí. Usa "Elegir de mis fotos".', 'aviso', 6000);
+      return;
+    }
+    raiz.PrePermiso.mostrar($('#vis-selfie-prepermiso'), {
+      sensor: raiz.PrePermiso.SENSOR_SELFIE,
+      alPermitir: abrirCamaraSelfie,
+      alRechazar: pintarEstadoSelfie
+    });
+  }
+
+  /** "Permitir" en la tarjeta de pre-permiso de la selfie. Se ejecuta DENTRO del clic. */
+  function abrirCamaraSelfie() {
+    raiz.Camara.iniciar($('#vis-selfie-video'), raiz.Camara.MODO_FRONTAL)
+      .then(function () {
+        if (!contenedor) { raiz.Camara.detener(); return; }
+        $('#vis-selfie-camara').hidden = false;
+      })
+      .catch(alFallarCamara);
+  }
+
+  function capturarSelfie() {
+    raiz.Camara.capturar()
+      .then(guardarSelfie)
+      .then(cerrarPanelCamara)
+      .catch(function (error) {
+        console.error('[CAMARA] No se pudo tomar la selfie:', error.message);
+        UI.toast('No se pudo tomar la selfie. Intenta de nuevo.', 'error');
+      });
+  }
+
+  /** Respaldo: archivo de la app de cámara del sistema; pasa por el mismo canvas de RN-06. */
+  function alElegirArchivoSelfie(evento) {
+    const archivo = evento.target.files && evento.target.files[0];
+    if (!archivo) { return; }
+    raiz.Camara.procesarArchivo(archivo)
+      .then(guardarSelfie)
+      .catch(function (error) {
+        console.error('[CAMARA] No se pudo leer la selfie:', error.message);
+        UI.toast('No se pudo usar esa foto. Elige otra.', 'error');
+      });
+    evento.target.value = ''; // permite elegir de nuevo el mismo archivo
+  }
+
+  /** Guarda la selfie en el estado y en el Plan B del registro (si ya existe). */
+  function guardarSelfie(foto) {
+    if (!contenedor) { return; }
+    estado.selfie = { dataUrl: foto.dataUrl, info: { anchoPx: foto.anchoPx, altoPx: foto.altoPx, pesoKb: foto.pesoKb } };
+    if (estado.registroVisita && estado.registroVisita.planB) {
+      estado.registroVisita.planB.selfieBase64 = foto.dataUrl;
+    }
+    pintarEstadoSelfie();
+    revalidarYPintarResumen();
+  }
+
+  function quitarSelfie() {
+    cerrarPanelCamara();
+    raiz.PrePermiso.ocultar($('#vis-selfie-prepermiso'));
+    estado.selfie = { dataUrl: null, info: null };
+    if (estado.registroVisita && estado.registroVisita.planB) {
+      estado.registroVisita.planB.selfieBase64 = null;
+    }
+    pintarEstadoSelfie();
+    revalidarYPintarResumen();
   }
 
   // ---------------------------------------------------------------------------
@@ -595,7 +709,7 @@
     }
     const pedidoCalc = calcularPedidoActual();
     const resultado = Reglas.validarCredito({ metodoPago: Reglas.METODOS_PAGO.CREDITO,
-      totalPedido: pedidoCalc.totalPedido }, tienda);
+      totalPedido: pedidoCalc.totalPedido }, tienda, creditoUsadoDe(tienda.idTienda));
     if (resultado.valida) {
       radioCredito.disabled = false;
       aviso.hidden = true;
@@ -674,7 +788,10 @@
   /** Apaga la cámara y esconde el visor. Se usa al capturar, al cerrar, al quitar foto y al salir. */
   function cerrarPanelCamara() {
     raiz.Camara.detener();
-    if (contenedor) { $('#vis-camara').hidden = true; }
+    if (contenedor) {
+      $('#vis-camara').hidden = true;
+      $('#vis-selfie-camara').hidden = true;
+    }
   }
 
   function capturarFoto() {
@@ -822,7 +939,8 @@
   }
 
   function textoUbicacionResumen(registro) {
-    const partes = [UI.etiqueta('ubicacion', registro.validacionGeocerca)];
+    const conSelfie = Boolean(registro.planB && registro.planB.selfieBase64);
+    const partes = [UI.etiquetaUbicacion(registro.validacionGeocerca, conSelfie)];
     if (registro.distanciaMetros !== null && registro.distanciaMetros !== undefined) {
       partes.push('a ' + registro.distanciaMetros + ' m de la tienda');
     }
@@ -896,7 +1014,8 @@
       return;
     }
     const visita = construirVisitaBorrador();
-    ultimaValidacion = Reglas.validarVisita(visita, tienda, productosPorSku);
+    ultimaValidacion = Reglas.validarVisita(visita, tienda, productosPorSku,
+      { creditoUsado: creditoUsadoDe(tienda.idTienda) });
     pintarChecklist(ultimaValidacion.errores);
     $('#vis-btn-cerrar').disabled = !ultimaValidacion.valida;
     pintarProgreso();
@@ -928,6 +1047,9 @@
     const folio = visita.pedido ? ' Folio del pedido: ' + visita.pedido.folioLocal + '.' : '';
     reiniciarAsistente(false);
     $('#vis-salida').innerHTML = Iconos.html(cierre.icono) + ' ' + UI.escaparHtml(cierre.texto + folio);
+    // DEFENSA RN-04: la visita recién cerrada ya apartó crédito; recalculamos para que el disponible
+    // baje de inmediato en la lista (sin esperar al próximo montaje).
+    recargarCreditoUsadoPorTienda();
   }
 
   function cerrarVisita() {
@@ -954,13 +1076,13 @@
     cerrarPanelCamara();
     raiz.PrePermiso.ocultar($('#vis-gps-prepermiso'));
     raiz.PrePermiso.ocultar($('#vis-foto-prepermiso'));
+    raiz.PrePermiso.ocultar($('#vis-selfie-prepermiso'));
     Object.assign(estado, crearEstadoVacio());
     $('#vis-buscador').value = '';
     $('#vis-buscador-producto').value = '';
     $('#vis-tienda-detalle').hidden = true;
     $('#vis-tienda-detalle').innerHTML = '';
     $('#vis-motivo').value = '';
-    $('#vis-plan-codigo').value = '';
     $('#vis-plan-justificacion').value = 'permiso_denegado';
     $('#vis-estado-exhibidor').value = '';
     $('#vis-comentarios').value = '';
@@ -1002,6 +1124,67 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Crédito acumulado por tienda (RN-04 descontado)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Visitas locales a tomar en cuenta: todo lo del Outbox (pendiente/sincronizado/error).
+   * DEFENSA: usamos el Outbox, no solo bitácora, porque el Outbox guarda el `pedido` completo y la
+   * bitácora solo el resumen ligero. Un pedido local pendiente también "aparta" crédito aunque
+   * todavía no haya llegado al servidor.
+   */
+  function pedidosLocales() {
+    return raiz.DB.obtenerTodos(raiz.DB.STORES.OUTBOX).then(null, function (error) {
+      console.warn('[VISITA] No se pudo leer el Outbox para calcular crédito:', error.message);
+      return [];
+    });
+  }
+
+  /** Visitas que ya tiene el servidor (de TODOS los dispositivos); sin red → arreglo vacío. */
+  function pedidosServidor() {
+    if (!raiz.HistorialServidor) { return Promise.resolve([]); }
+    return raiz.HistorialServidor.pedirVisitas().then(function (resultado) {
+      return (resultado && resultado.visitas) || [];
+    });
+  }
+
+  /**
+   * Recarga la tabla `creditoUsadoPorTienda` sumando las deudas a crédito de cada tienda.
+   * DEFENSA: una visita puede estar tanto en el servidor como en el Outbox local (misma `idVisita`);
+   * Reglas.calcularCreditoUsado trabaja por id para evitar doble conteo, por eso unimos ambas fuentes
+   * por `idVisita` antes de sumar.
+   * @returns {Promise<Object>} mapa { idTienda: creditoUsadoEnPesos }
+   */
+  function recargarCreditoUsadoPorTienda() {
+    return Promise.all([pedidosLocales(), pedidosServidor()]).then(function (fuentes) {
+      const porId = {};
+      fuentes[0].forEach(function (visita) { if (visita && visita.idVisita) { porId[visita.idVisita] = visita; } });
+      fuentes[1].forEach(function (visita) {
+        if (visita && visita.idVisita && !porId[visita.idVisita]) { porId[visita.idVisita] = visita; }
+      });
+      const visitas = Object.keys(porId).map(function (idVisita) { return porId[idVisita]; });
+      const mapa = {};
+      tiendas.forEach(function (tienda) {
+        mapa[tienda.idTienda] = Reglas.calcularCreditoUsado(visitas, tienda.idTienda);
+      });
+      creditoUsadoPorTienda = mapa;
+      pintarListaTiendas();
+      if (estado.tiendaSeleccionada) {
+        $('#vis-tienda-detalle').innerHTML =
+          '<strong>' + UI.escaparHtml(estado.tiendaSeleccionada.nombreTienda) + '</strong><br>' +
+          UI.escaparHtml(estado.tiendaSeleccionada.direccion || '') + '<br>' +
+          UI.escaparHtml(textoCreditoDisponible(estado.tiendaSeleccionada));
+      }
+      pintarAvisoCredito();
+      revalidarYPintarResumen();
+      return mapa;
+    }).catch(function (error) {
+      console.warn('[VISITA] No se pudo calcular el crédito usado:', error.message);
+      return {};
+    });
+  }
+
   function conectarEventos() {
     $('#vis-buscador').addEventListener('input', pintarListaTiendas);
     $('#vis-lista-tiendas').addEventListener('click', alElegirTienda);
@@ -1014,13 +1197,6 @@
         revalidarYPintarResumen();
       }
     });
-    $('#vis-plan-codigo').addEventListener('input', function () {
-      if (estado.registroVisita && estado.registroVisita.planB) {
-        estado.registroVisita.planB.codigoTiendaCapturado = $('#vis-plan-codigo').value.trim();
-        pintarResumenGps();
-        revalidarYPintarResumen();
-      }
-    });
     $('#vis-plan-justificacion').addEventListener('change', function () {
       if (estado.registroVisita && estado.registroVisita.planB) {
         estado.registroVisita.planB.justificacion = $('#vis-plan-justificacion').value;
@@ -1028,6 +1204,12 @@
         revalidarYPintarResumen();
       }
     });
+    $('#vis-btn-selfie').addEventListener('click', pedirPermisoSelfie);
+    $('#vis-btn-selfie-capturar').addEventListener('click', capturarSelfie);
+    $('#vis-btn-selfie-cerrar').addEventListener('click', cerrarPanelCamara);
+    $('#vis-btn-selfie-archivo').addEventListener('click', function () { $('#vis-input-selfie').click(); });
+    $('#vis-input-selfie').addEventListener('change', alElegirArchivoSelfie);
+    $('#vis-btn-selfie-quitar').addEventListener('click', quitarSelfie);
 
     $('#vis-buscador-producto').addEventListener('input', pintarListaProductos);
     $('#vis-lista-productos').addEventListener('click', alPulsarCantidad);
@@ -1087,17 +1269,24 @@
       if (raiz.Catalogos && raiz.navigator.onLine !== false) {
         raiz.Catalogos.cargar().catch(function () { /* sin red: se usa lo guardado */ });
       }
-      cargarCatalogos().then(revalidarYPintarResumen);
+      cargarCatalogos()
+        .then(recargarCreditoUsadoPorTienda)
+        .then(revalidarYPintarResumen);
+      // Cuando el SW avisa que terminó de sincronizar, el crédito usado puede cambiar: lo recalculamos.
+      cancelarSuscripcionSync = raiz.App.suscribir('SYNC_RESULTADO', recargarCreditoUsadoPorTienda);
     },
     desmontar: function () {
       // DEFENSA: al salir de la vista la cámara se apaga y se cancela cualquier lectura de GPS.
       document.removeEventListener('visibilitychange', alCambiarVisibilidad);
       raiz.Camara.detener();
       raiz.Geo.detener();
+      if (cancelarSuscripcionSync) { cancelarSuscripcionSync(); }
+      cancelarSuscripcionSync = null;
       contenedor = null;
       tiendas = [];
       productos = [];
       productosPorSku = {};
+      creditoUsadoPorTienda = {};
       Object.assign(estado, crearEstadoVacio());
       ultimaValidacion = null;
     }

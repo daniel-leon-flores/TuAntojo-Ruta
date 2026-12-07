@@ -257,7 +257,7 @@ Documento de visita en `outbox_visitas`:
   }
 }
 ```
-- `planB` cuando no hay GPS: `{ "justificacion": "permiso_denegado" | "sin_senal_gps" | "tiempo_agotado" | "precision_insuficiente" | "dispositivo_sin_gps", "codigoTiendaCapturado": "T001" }` y `coordenadas: null` (o las coordenadas imprecisas si las hubo).
+- `planB` cuando no hay GPS: `{ "justificacion": "permiso_denegado" | "sin_senal_gps" | "tiempo_agotado" | "precision_insuficiente" | "dispositivo_sin_gps", "selfieBase64": "data:image/jpeg;base64,..." }` y `coordenadas: null` (o las coordenadas imprecisas si las hubo).
 - `pedido` puede ser `null` (visita sin venta); `observacionesAnaquel` es **obligatoria** en toda visita.
 - Dinero: calcula internamente en **centavos enteros** y guarda en pesos con 2 decimales (evita errores de flotante).
 
@@ -272,7 +272,7 @@ deshabilitado de “Cerrar visita”. El backend **reutiliza** este mismo archiv
 
 | Regla | Comportamiento exigido | Dónde |
 |---|---|---|
-| **RN-01** Bloqueo sin evidencia de presencia | No se guarda pedido ni reporte de anaquel sin `coordenadas` válidas **o** un Plan B manual con justificación seleccionada **y** código de tienda válido (existe en catálogo, `activo: true` y coincide con la tienda seleccionada). | reglas + vista visita |
+| **RN-01** Bloqueo sin evidencia de presencia | No se guarda pedido ni reporte de anaquel sin `coordenadas` válidas **o** un Plan B manual con justificación seleccionada **y** una selfie (foto de la cámara frontal donde se vea al preventista y parte de la fachada del negocio) en una tienda del catálogo con `activo: true`. | reglas + vista visita |
 | **RN-02** Geocerca | Si `precisionMetros <= 50`: distancia Haversine a (`latitudRef`, `longitudRef`). `> 150 m` → `validacionGeocerca = 'fuera_rango'` automáticamente y motivo obligatorio (≥ `MIN_CARACTERES_MOTIVO`) en `motivoFueraRango`. `<= 150 m` → `en_sitio`. | reglas + geo |
 | **RN-03** Precio por volumen | `cantidad >= minimoMayoreo` → `precioMayoreo`; si no → `precioUnitario`. El precio **no es editable** (se muestra como texto, nunca como input) y se **recalcula al guardar** desde el catálogo, sin confiar en el DOM. | reglas + vista pedido |
 | **RN-04** Límite de crédito | Con `metodoPago = 'credito'`, exigir `totalPedido <= limiteCredito`. Si se excede: deshabilitar la opción crédito con mensaje explicativo, y si ya estaba seleccionada, bloquear el cierre hasta cambiar a `contado` o reducir partidas. Se reevalúa en cada cambio de cantidades. | reglas + vista pedido |
@@ -285,7 +285,7 @@ Reglas adicionales del Integrante 4 (“mínimos de compra, control de crédito�
 - No se puede iniciar visita en una tienda con `activo: false`.
 
 Decisiones para casos que el enunciado no detalla (documentarlas en el README):
-- **Precisión > 50 m:** se intenta mejorar con `watchPosition` hasta `GPS_TIMEOUT_MS`. Si sigue > 50 m, se guardan las coordenadas, `validacionGeocerca = 'manual'` y se exige Plan B con justificación `precision_insuficiente` + código de tienda.
+- **Precisión > 50 m:** se intenta mejorar con `watchPosition` hasta `GPS_TIMEOUT_MS`. Si sigue > 50 m, se guardan las coordenadas, `validacionGeocerca = 'manual'` y se exige Plan B con justificación `precision_insuficiente` + selfie.
 - **Permiso denegado / sin GPS / timeout:** `validacionGeocerca = 'manual'` + Plan B obligatorio.
 
 ---

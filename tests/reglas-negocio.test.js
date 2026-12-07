@@ -153,6 +153,76 @@ prueba('RN-04: contado NO exige límite', function () {
 });
 
 // ---------------------------------------------------------------------------
+// RN-04 · crédito acumulado: el límite baja con cada pedido a crédito previo
+// ---------------------------------------------------------------------------
+
+/** Visita a crédito mínima para los tests de crédito acumulado. */
+function visitaCreditoPrevia(idTienda, idVisita, totalPedido) {
+  return {
+    idVisita: idVisita,
+    idTienda: idTienda,
+    pedido: { metodoPago: 'credito', totalPedido: totalPedido, items: [] }
+  };
+}
+
+prueba('RN-04: sin pedidos previos, creditoUsado = 0', function () {
+  const usado = Reglas.calcularCreditoUsado([], TIENDA_DEMO.idTienda);
+  assert.strictEqual(usado, 0);
+});
+
+prueba('RN-04: solo cuenta pedidos a crédito de ESA tienda', function () {
+  const previas = [
+    visitaCreditoPrevia(TIENDA_DEMO.idTienda, 'v1', 100),
+    visitaCreditoPrevia(TIENDA_OTRA.idTienda, 'v2', 50),         // otra tienda: no suma
+    { idVisita: 'v3', idTienda: TIENDA_DEMO.idTienda,
+      pedido: { metodoPago: 'contado', totalPedido: 80, items: [] } }  // contado: no suma
+  ];
+  const usado = Reglas.calcularCreditoUsado(previas, TIENDA_DEMO.idTienda);
+  assert.strictEqual(usado, 100);
+});
+
+prueba('RN-04: calcularCreditoUsado excluye la visita actual (reenvío)', function () {
+  const previas = [
+    visitaCreditoPrevia(TIENDA_DEMO.idTienda, 'vieja', 100),
+    visitaCreditoPrevia(TIENDA_DEMO.idTienda, 'actual', 50)
+  ];
+  const usado = Reglas.calcularCreditoUsado(previas, TIENDA_DEMO.idTienda, 'actual');
+  assert.strictEqual(usado, 100);
+});
+
+prueba('RN-04: calcularCreditoDisponible resta y nunca es negativo', function () {
+  assert.strictEqual(Reglas.calcularCreditoDisponible(TIENDA_DEMO, 0), 300);
+  assert.strictEqual(Reglas.calcularCreditoDisponible(TIENDA_DEMO, 250), 50);
+  assert.strictEqual(Reglas.calcularCreditoDisponible(TIENDA_DEMO, 300), 0);
+  assert.strictEqual(Reglas.calcularCreditoDisponible(TIENDA_DEMO, 500), 0);
+});
+
+prueba('RN-04: pedido nuevo cabe en el crédito disponible', function () {
+  // Límite 300, ya usados 100, pedido nuevo 150 → total acumulado 250, cabe.
+  const resultado = Reglas.validarCredito(
+    { metodoPago: 'credito', totalPedido: 150 }, TIENDA_DEMO, 100);
+  assert.strictEqual(resultado.valida, true);
+});
+
+prueba('RN-04: pedido nuevo NO cabe porque la tienda ya adeuda a crédito', function () {
+  // Límite 300, ya usados 250, pedido nuevo 100 → total acumulado 350 > 300: rechaza.
+  const resultado = Reglas.validarCredito(
+    { metodoPago: 'credito', totalPedido: 100 }, TIENDA_DEMO, 250);
+  assert.strictEqual(resultado.valida, false);
+  assert.strictEqual(resultado.errores[0].regla, 'RN-04');
+  // El mensaje acumulado menciona lo que ya debe y lo que queda disponible.
+  assert.ok(resultado.errores[0].mensaje.indexOf('disponible') !== -1 ||
+    resultado.errores[0].mensaje.indexOf('adeuda') !== -1);
+});
+
+prueba('RN-04: frontera exacta (creditoUsado + total = limite) → aceptado', function () {
+  // Límite 300, ya usados 100, pedido nuevo 200 → total acumulado exacto 300.
+  const resultado = Reglas.validarCredito(
+    { metodoPago: 'credito', totalPedido: 200 }, TIENDA_DEMO, 100);
+  assert.strictEqual(resultado.valida, true);
+});
+
+// ---------------------------------------------------------------------------
 // RN-02 · geocerca (149 / 150 / 151 m) y precisión (50 / 51 m)
 // ---------------------------------------------------------------------------
 
@@ -287,36 +357,56 @@ prueba('RN-05: estado inválido → error', function () {
 });
 
 // ---------------------------------------------------------------------------
-// RN-01 · Plan B (código válido, inactivo, de otra tienda, justificación)
+// RN-01 · Plan B (selfie obligatoria, tienda inactiva, justificación)
 // ---------------------------------------------------------------------------
-prueba('RN-01: Plan B con código válido y justificación → ok', function () {
+// Imagen mínima en formato data URL: basta con que empiece como una imagen (camera-helper la genera real).
+const SELFIE_PRUEBA = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+
+prueba('RN-01: Plan B con selfie y justificación → ok', function () {
   const registro = {
     coordenadas: null,
     validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
-    planB: { justificacion: 'sin_senal_gps', codigoTiendaCapturado: TIENDA_DEMO.idTienda }
+    planB: { justificacion: 'sin_senal_gps', selfieBase64: SELFIE_PRUEBA }
   };
   const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
   assert.strictEqual(r.valida, true);
 });
 
-prueba('RN-01: Plan B sin código → error', function () {
+prueba('RN-01: Plan B sin selfie → error', function () {
   const registro = {
     coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
-    planB: { justificacion: 'permiso_denegado', codigoTiendaCapturado: '' }
+    planB: { justificacion: 'permiso_denegado', selfieBase64: null }
   };
   const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
   assert.strictEqual(r.valida, false);
-  assert.ok(tieneError(r, 'RN-01', 'codigoTiendaCapturado'));
+  assert.ok(tieneError(r, 'RN-01', 'selfieBase64'));
 });
 
-prueba('RN-01: Plan B con código de OTRA tienda → error', function () {
+prueba('RN-01: Plan B con un texto que no es imagen → error', function () {
   const registro = {
     coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
-    planB: { justificacion: 'permiso_denegado', codigoTiendaCapturado: TIENDA_OTRA.idTienda }
+    planB: { justificacion: 'permiso_denegado', selfieBase64: 'T001' }
   };
   const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
   assert.strictEqual(r.valida, false);
-  assert.ok(tieneError(r, 'RN-01', 'no coincide'));
+  assert.ok(tieneError(r, 'RN-01', 'selfieBase64'));
+});
+
+prueba('RN-01: el código de la tienda ya no sustituye a la selfie', function () {
+  const registro = {
+    coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
+    planB: { justificacion: 'permiso_denegado', codigoTiendaCapturado: TIENDA_DEMO.idTienda }
+  };
+  const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
+  assert.strictEqual(r.valida, false);
+  assert.ok(tieneError(r, 'RN-01', 'selfieBase64'));
+});
+
+prueba('RN-01: sin GPS y sin Plan B → error', function () {
+  const registro = { coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL, planB: null };
+  const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
+  assert.strictEqual(r.valida, false);
+  assert.ok(tieneError(r, 'RN-01', 'planB'));
 });
 
 prueba('RN-01: tienda inactiva → error', function () {
@@ -329,7 +419,7 @@ prueba('RN-01: tienda inactiva → error', function () {
 prueba('RN-01: Plan B con justificación inválida → error', function () {
   const registro = {
     coordenadas: null, validacionGeocerca: Reglas.VALIDACION_GEOCERCA.MANUAL,
-    planB: { justificacion: 'se_me_hizo_tarde', codigoTiendaCapturado: TIENDA_DEMO.idTienda }
+    planB: { justificacion: 'se_me_hizo_tarde', selfieBase64: SELFIE_PRUEBA }
   };
   const r = Reglas.validarEvidenciaPresencia(registro, TIENDA_DEMO);
   assert.strictEqual(r.valida, false);
@@ -434,6 +524,23 @@ prueba('validarVisita: crédito que excede → error RN-04 con total RECALCULADO
   assert.strictEqual(r.valida, false);
   assert.ok(tieneError(r, 'RN-04'));
   assert.strictEqual(r.pedidoRecalculado.totalPedido, 312);
+});
+
+prueba('validarVisita: contexto.creditoUsado descuenta del límite', function () {
+  // 24 piezas al mayoreo = 24 * 6.5 = 156; límite 300. Sin crédito usado cabe; con 250 adeudados
+  // (acumulado 406 > 300) debe rechazarse.
+  const pedidoBase = {
+    folioLocal: 'TA-P01-20261206-0003', idTienda: TIENDA_DEMO.idTienda,
+    fechaCreacion: new Date().toISOString(),
+    items: [{ sku: 'DUL-001', cantidad: 24 }], totalPedido: 156, metodoPago: 'credito'
+  };
+  const sinContexto = Reglas.validarVisita(visitaCompleta({ pedido: pedidoBase }), TIENDA_DEMO, PRODUCTOS_POR_SKU);
+  assert.strictEqual(sinContexto.valida, true, 'sin crédito usado el pedido debe caber');
+
+  const conContexto = Reglas.validarVisita(
+    visitaCompleta({ pedido: pedidoBase }), TIENDA_DEMO, PRODUCTOS_POR_SKU, { creditoUsado: 250 });
+  assert.strictEqual(conContexto.valida, false, 'con crédito usado el pedido debe rechazarse');
+  assert.ok(tieneError(conContexto, 'RN-04'));
 });
 
 ejecutar();

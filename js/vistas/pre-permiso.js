@@ -16,6 +16,7 @@
 
   const SENSOR_GPS = 'gps';
   const SENSOR_CAMARA = 'camara';
+  const SENSOR_SELFIE = 'selfie'; // misma cámara, pero frontal y con otro texto (Plan B del paso 2)
 
   const TEXTOS = {
     gps: {
@@ -30,8 +31,8 @@
       comoReactivar: 'La ubicación está bloqueada para esta app. En Android toca el candado ' +
         'junto a la dirección, elige "Permisos" y activa Ubicación. En iPhone entra a Ajustes, ' +
         'Privacidad y seguridad, Localización, Safari. Mientras tanto puedes confirmar la visita ' +
-        'con el código de la tienda.',
-      textoRechazarBloqueado: 'Usar el código de la tienda'
+        'con una selfie frente a la tienda.',
+      textoRechazarBloqueado: 'Tomar una selfie'
     },
     camara: {
       icono: 'camara',
@@ -46,13 +47,27 @@
         'junto a la dirección, elige "Permisos" y activa Cámara. En iPhone entra a Ajustes, Safari, Cámara. ' +
         'También puedes elegir una foto que ya tengas en el teléfono.',
       textoRechazarBloqueado: 'Entendido'
+    },
+    selfie: {
+      icono: 'camara',
+      titulo: 'Necesitamos tu cámara para una selfie',
+      queSePide: 'Usar la cámara frontal para una selfie donde se te vea a ti y parte de la fachada de la tienda.',
+      paraQue: 'Dejar constancia de que estás en la tienda, porque no pudimos usar tu ubicación.',
+      queNoHacemos: 'La selfie solo se guarda en esta visita y no se comparte. ' +
+        'La cámara se apaga en cuanto tomas la foto o sales de esta pantalla.',
+      textoPermitir: 'Permitir cámara',
+      textoRechazar: 'Ahora no',
+      comoReactivar: 'La cámara está bloqueada para esta app. En Android toca el candado ' +
+        'junto a la dirección, elige "Permisos" y activa Cámara. En iPhone entra a Ajustes, Safari, Cámara. ' +
+        'También puedes elegir una selfie que ya tengas en el teléfono.',
+      textoRechazarBloqueado: 'Entendido'
     }
   };
 
   /** Consulta el permiso actual sin pedirlo (Geo y Camara ya saben hacerlo). */
   function consultarPermiso(sensor) {
     if (sensor === SENSOR_GPS && raiz.Geo) { return raiz.Geo.estadoPermiso(); }
-    if (sensor === SENSOR_CAMARA && raiz.Camara) { return raiz.Camara.estadoPermiso(); }
+    if ((sensor === SENSOR_CAMARA || sensor === SENSOR_SELFIE) && raiz.Camara) { return raiz.Camara.estadoPermiso(); }
     return Promise.resolve('desconocido');
   }
 
@@ -89,7 +104,7 @@
   /**
    * Dibuja la tarjeta dentro de `contenedor`.
    * @param {HTMLElement} contenedor elemento donde se dibuja
-   * @param {{sensor: 'gps'|'camara', alPermitir: Function, alRechazar: Function}} opciones
+   * @param {{sensor: 'gps'|'camara'|'selfie', alPermitir: Function, alRechazar: Function}} opciones
    *        `alPermitir` se ejecuta DENTRO del clic en "Permitir": ahí se enciende el sensor.
    * @returns {Promise<string>} el estado del permiso consultado ('denied' si quedó bloqueada)
    */
@@ -128,6 +143,7 @@
   raiz.PrePermiso = {
     SENSOR_GPS: SENSOR_GPS,
     SENSOR_CAMARA: SENSOR_CAMARA,
+    SENSOR_SELFIE: SENSOR_SELFIE,
     mostrar: mostrar,
     ocultar: ocultar
   };

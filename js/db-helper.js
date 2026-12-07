@@ -382,7 +382,8 @@
       distanciaMetros: registro.distanciaMetros || null,
       estadoExhibidor: anaquel.estadoExhibidor || null,
       requiereMantenimiento: Boolean(anaquel.requiereMantenimiento),
-      tieneFoto: Boolean(anaquel.evidenciaFotoBase64)
+      tieneFoto: Boolean(anaquel.evidenciaFotoBase64),
+      tieneSelfie: Boolean(registro.planB && registro.planB.selfieBase64)
     };
   }
 

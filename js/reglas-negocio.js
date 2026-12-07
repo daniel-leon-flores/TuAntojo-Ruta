@@ -5,10 +5,11 @@
  *            global) para que la UI del preventista, el backend y los tests obtengan EXACTAMENTE la
  *            misma respuesta. Patrón UMD: en el navegador se expone como `self.Reglas` y en Node
  *            como `module.exports`. Por eso NO toca window ni document.
- * Requisitos que cubre: RN-01 (evidencia de presencia, Plan B con código de tienda),
+ * Requisitos que cubre: RN-01 (evidencia de presencia, Plan B con selfie en la fachada),
  *                       RN-02 (geocerca 150 m, precisión 50 m, Haversine),
  *                       RN-03 (precio por volumen: mayoreo cuando cantidad >= minimoMayoreo),
- *                       RN-04 (límite de crédito), RN-05 (foto obligatoria si vacio/invadido),
+ *                       RN-04 (límite de crédito ACUMULADO: cada pedido a crédito baja el disponible),
+ *                       RN-05 (foto obligatoria si vacio/invadido),
  *                       validaciones adicionales (mínimos, stock, tienda inactiva, cantidades enteras),
  *                       validarVisita central que agrega todos los errores con su código RN.
  *
@@ -64,6 +65,9 @@
     'precision_insuficiente',
     'dispositivo_sin_gps'
   ];
+
+  // Toda foto llega como data URL (camera-helper la exporta como JPEG).
+  const PREFIJO_IMAGEN = 'data:image/';
 
   // Estados de la geocerca.
   const VALIDACION_GEOCERCA = {
@@ -266,11 +270,54 @@
   // ---------------------------------------------------------------------------
 
   /**
-   * Compara el total del pedido contra limiteCredito cuando el método de pago es `credito`.
-   * DEFENSA: la comparación se hace en centavos enteros (`<=`). En $300 justo con límite $300 SÍ pasa;
-   * en $300.01 con límite $300 NO pasa.
+   * Suma el total de los pedidos a crédito que esa tienda YA le debe a TuAntojo.
+   * DEFENSA: el `limiteCredito` del catálogo es el TOPE acumulado, no por pedido: cada venta a crédito
+   * ocupa una parte y el disponible baja. Así una tienda con límite $1000 y $700 ya a crédito solo
+   * puede llevar hasta $300 más a crédito, aunque un solo pedido de $700 "quepa" en el límite.
+   * Suma en centavos enteros para no arrastrar errores de punto flotante.
+   * @param {Array<Object>} visitasPrevias visitas ya guardadas (locales o del servidor)
+   * @param {string} idTienda
+   * @param {string} [idVisitaActual] si se pasa, se ignora esa visita (recalcular una existente sin
+   *   contarse a sí misma)
+   * @returns {number} total adeudado en pesos (con 2 decimales)
    */
-  function validarCredito(pedido, tienda) {
+  function calcularCreditoUsado(visitasPrevias, idTienda, idVisitaActual) {
+    if (!Array.isArray(visitasPrevias) || !idTienda) { return 0; }
+    let centavos = 0;
+    visitasPrevias.forEach(function (visita) {
+      if (!visita || visita.idTienda !== idTienda) { return; }
+      if (idVisitaActual && visita.idVisita === idVisitaActual) { return; }
+      const pedido = visita.pedido;
+      if (!pedido || pedido.metodoPago !== METODOS_PAGO.CREDITO) { return; }
+      centavos += aCentavos(pedido.totalPedido);
+    });
+    return pesos(centavos);
+  }
+
+  /**
+   * Crédito disponible = limiteCredito - creditoUsado (nunca menor que cero).
+   * @param {Object} tienda registro del catálogo
+   * @param {number} creditoUsado suma de pedidos a crédito ya adeudados (pesos)
+   * @returns {number} disponible en pesos (con 2 decimales)
+   */
+  function calcularCreditoDisponible(tienda, creditoUsado) {
+    if (!tienda) { return 0; }
+    const limite = aCentavos(tienda.limiteCredito);
+    const usado = aCentavos(creditoUsado);
+    const restante = limite - usado;
+    return pesos(restante < 0 ? 0 : restante);
+  }
+
+  /**
+   * Compara el total del pedido contra el crédito disponible (limiteCredito − creditoUsado).
+   * DEFENSA: la comparación se hace en centavos enteros (`<=`). Con `creditoUsado = 0` el cálculo
+   * equivale a la regla original: compara contra `limiteCredito`. Por eso el tercer parámetro es
+   * opcional y las partes del código que todavía no lo pasan siguen funcionando como antes.
+   * @param {Object} pedido { metodoPago, totalPedido }
+   * @param {Object} tienda registro del catálogo
+   * @param {number} [creditoUsado] total adeudado a crédito antes de este pedido (pesos)
+   */
+  function validarCredito(pedido, tienda, creditoUsado) {
     const errores = [];
     if (!pedido || !tienda) { return { valida: true, errores: errores }; }
     if (pedido.metodoPago !== METODOS_PAGO.CREDITO) {
@@ -278,11 +325,18 @@
     }
     const total = aCentavos(pedido.totalPedido);
     const limite = aCentavos(tienda.limiteCredito);
-    if (total > limite) {
-      errores.push({ regla: RN.CREDITO, campo: 'metodoPago',
-        mensaje: 'El pedido ($' + pesos(total).toFixed(2) + ') pasa del crédito que tiene "' +
-          (tienda.nombreTienda || tienda.idTienda) + '" ($' + pesos(limite).toFixed(2) + '). ' +
-          'Elige pago de contado o quita productos.' });
+    const usado = aCentavos(creditoUsado);
+    const disponible = limite - usado;
+    if (total > disponible) {
+      const nombre = tienda.nombreTienda || tienda.idTienda;
+      const mensaje = usado > 0
+        ? 'El pedido ($' + pesos(total).toFixed(2) + ') no cabe en el crédito disponible de "' +
+          nombre + '": quedan $' + pesos(disponible < 0 ? 0 : disponible).toFixed(2) + ' de $' +
+          pesos(limite).toFixed(2) + ' (ya adeuda $' + pesos(usado).toFixed(2) + '). ' +
+          'Elige pago de contado o quita productos.'
+        : 'El pedido ($' + pesos(total).toFixed(2) + ') pasa del crédito que tiene "' +
+          nombre + '" ($' + pesos(limite).toFixed(2) + '). Elige pago de contado o quita productos.';
+      errores.push({ regla: RN.CREDITO, campo: 'metodoPago', mensaje: mensaje });
     }
     return { valida: errores.length === 0, errores: errores };
   }
@@ -328,7 +382,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // RN-01 · Evidencia de presencia (GPS o Plan B con código de tienda)
+  // RN-01 · Evidencia de presencia (GPS o Plan B con selfie en la fachada)
   // ---------------------------------------------------------------------------
 
   /**
@@ -379,17 +433,19 @@
   }
 
   /**
-   * Camino B de RN-01: sin GPS confiable el Plan B es obligatorio (justificación + código de tienda).
+   * Camino B de RN-01: sin GPS confiable el Plan B es obligatorio (justificación + selfie).
+   * DEFENSA RN-01: la selfie (cara del preventista + parte de la fachada) sustituye al código de tienda,
+   * que era un dato público y se podía escribir sin estar ahí. La foto sí es evidencia de presencia.
+   * Aquí solo se comprueba que exista una imagen; que se vea la fachada lo revisa la supervisión.
    * @param {Object} registro registroVisita con planB y validacionGeocerca
-   * @param {Object} tienda tienda seleccionada; el código capturado debe coincidir con su idTienda
    * @returns {Array<{regla, campo, mensaje}>} errores encontrados
    */
-  function validarPlanB(registro, tienda) {
+  function validarPlanB(registro) {
     const errores = [];
     const planB = registro.planB;
     if (!planB) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'planB',
-        mensaje: 'No hay una ubicación confiable: elige el motivo y escribe el código de la tienda.' });
+        mensaje: 'No hay una ubicación confiable: elige el motivo y tómate una selfie frente a la tienda.' });
       return errores;
     }
     if (JUSTIFICACIONES_PLAN_B.indexOf(texto(planB.justificacion)) === -1) {
@@ -397,20 +453,15 @@
         mensaje: 'Elige por qué no se pudo usar la ubicación.' });
     }
 
-    // DEFENSA RN-01: el código debe coincidir con la tienda elegida (que además existe y está activa).
-    const codigo = texto(planB.codigoTiendaCapturado);
-    if (!codigo) {
-      errores.push({ regla: RN.EVIDENCIA, campo: 'planB.codigoTiendaCapturado',
-        mensaje: 'Escribe el código de la tienda.' });
-    } else if (codigo !== tienda.idTienda) {
-      errores.push({ regla: RN.EVIDENCIA, campo: 'planB.codigoTiendaCapturado',
-        mensaje: 'El código escrito (' + codigo + ') no coincide con la tienda elegida (' +
-          tienda.idTienda + ').' });
+    const selfie = texto(planB.selfieBase64);
+    if (selfie.indexOf(PREFIJO_IMAGEN) !== 0) {
+      errores.push({ regla: RN.EVIDENCIA, campo: 'planB.selfieBase64',
+        mensaje: 'Tómate una selfie donde se vea tu cara y parte de la fachada de la tienda.' });
     }
 
     if (registro.validacionGeocerca !== VALIDACION_GEOCERCA.MANUAL) {
       errores.push({ regla: RN.GEOCERCA, campo: 'validacionGeocerca',
-        mensaje: 'Sin ubicación confiable, la visita debe quedar confirmada con el código de la tienda.' });
+        mensaje: 'Sin ubicación confiable, la visita debe quedar confirmada con la selfie.' });
     }
     return errores;
   }
@@ -438,7 +489,7 @@
     if (tieneGpsConfiable(registro.coordenadas)) {
       errores = errores.concat(validarPresenciaConGps(registro, tienda));
     } else {
-      errores = errores.concat(validarPlanB(registro, tienda));
+      errores = errores.concat(validarPlanB(registro));
     }
     return { valida: errores.length === 0, errores: errores };
   }
@@ -461,7 +512,7 @@
     // DEFENSA RN-05: solo `vacio` e `invadido` exigen foto; `optimo` y `parcial` no.
     if (ESTADOS_QUE_EXIGEN_FOTO.indexOf(estado) !== -1) {
       const foto = texto(anaquel.evidenciaFotoBase64);
-      if (!foto || foto.indexOf('data:image/') !== 0) {
+      if (!foto || foto.indexOf(PREFIJO_IMAGEN) !== 0) {
         errores.push({ regla: RN.ANAQUEL, campo: 'evidenciaFotoBase64',
           mensaje: 'Si el exhibidor está ' + DESCRIPCION_ESTADO_CON_FOTO[estado] + ', hay que tomar una foto.' });
       }
@@ -480,11 +531,15 @@
    * @param {Object} visita documento completo (registroVisita, pedido, observacionesAnaquel)
    * @param {Object} tienda registro del catálogo (ya resuelto por el llamador)
    * @param {Object} productosPorSku diccionario sku → producto del catálogo
+   * @param {Object} [contexto] datos extra para la validación
+   * @param {number} [contexto.creditoUsado] total ya adeudado a crédito por esa tienda; se usa en
+   *   RN-04 para descontar del límite. Si no se pasa, se asume 0 (comportamiento anterior).
    * @returns {{ valida: boolean, errores: Array<{regla, campo, mensaje}>, pedidoRecalculado: Object }}
    */
-  function validarVisita(visita, tienda, productosPorSku) {
+  function validarVisita(visita, tienda, productosPorSku, contexto) {
     const errores = [];
     const datosVisita = visita || {};
+    const creditoUsado = contexto && contexto.creditoUsado ? numero(contexto.creditoUsado) : 0;
 
     // RN-01 + RN-02 + tienda activa + idTienda coherente.
     const evidencia = validarEvidenciaPresencia(datosVisita.registroVisita, tienda);
@@ -505,12 +560,14 @@
       const minimos = validarMinimos(pedidoRecalculado, productosPorSku, { exigirPedido: true });
       errores.push.apply(errores, minimos.errores);
 
-      // RN-04: límite de crédito con el total RECALCULADO (no el enviado).
+      // RN-04: límite de crédito con el total RECALCULADO (no el enviado) y descontando lo que la
+      // tienda ya debe a crédito (contexto.creditoUsado). El llamador recorta de esa suma la propia
+      // visita si ya estaba guardada (así recalcular una visita existente no se cuenta a sí misma).
       const pedidoParaCredito = {
         metodoPago: datosVisita.pedido.metodoPago,
         totalPedido: pedidoRecalculado.totalPedido
       };
-      const credito = validarCredito(pedidoParaCredito, tienda);
+      const credito = validarCredito(pedidoParaCredito, tienda, creditoUsado);
       errores.push.apply(errores, credito.errores);
 
       // Método de pago válido.
@@ -547,6 +604,8 @@
     calcularPedido: calcularPedido,
     validarMinimos: validarMinimos,
     validarCredito: validarCredito,
+    calcularCreditoUsado: calcularCreditoUsado,
+    calcularCreditoDisponible: calcularCreditoDisponible,
     evaluarGeocerca: evaluarGeocerca,
     validarEvidenciaPresencia: validarEvidenciaPresencia,
     validarAnaquel: validarAnaquel,
