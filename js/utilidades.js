@@ -2,11 +2,10 @@
  * Módulo: Utilidades compartidas (self.Util)
  * Responsable: Equipo – mantenido por Integrante 1 (Arquitectura base)
  * Propósito: Funciones pequeñas que usan varios módulos: identificadores únicos, fechas en la
- *            zona horaria de México, formato de moneda, fetch con tiempo límite y medición de
- *            cachés. Se carga en la página, en el Service Worker (importScripts) y en Node,
+ *            zona horaria de México, formato de moneda y fetch con tiempo límite. Se carga en la página, en el Service Worker (importScripts) y en Node,
  *            por eso NO usa window ni document.
  * Requisitos que cubre: Restricción 2 (asincronía con new Promise), 4.B (timeout del Network First),
- *                       4.C (folios / idVisita), 5.B (tamaño de cachés)
+ *                       4.C (folios / idVisita)
  */
 (function (raiz) {
   'use strict';
@@ -99,18 +98,6 @@
       .format(Number(monto) || 0);
   }
 
-  /** 1536 → "1.5 KB". */
-  function formatoBytes(bytes) {
-    let valor = Number(bytes) || 0;
-    const unidades = ['B', 'KB', 'MB', 'GB'];
-    let i = 0;
-    while (valor >= 1024 && i < unidades.length - 1) {
-      valor = valor / 1024;
-      i++;
-    }
-    return (i === 0 ? valor : valor.toFixed(1)) + ' ' + unidades[i];
-  }
-
   // ---------------------------------------------------------------------------
   // Red
   // ---------------------------------------------------------------------------
@@ -165,51 +152,14 @@
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Cache Storage (la usa la vista Almacenamiento y el Service Worker)
-  // ---------------------------------------------------------------------------
-
-  /** Suma el tamaño de cada respuesta guardada en una caché. */
-  function medirCache(nombre) {
-    return caches.open(nombre).then(function (cache) {
-      return cache.keys().then(function (solicitudes) {
-        return Promise.all(solicitudes.map(function (solicitud) {
-          return cache.match(solicitud).then(function (respuesta) {
-            return respuesta ? respuesta.clone().blob().then(function (b) { return b.size; }) : 0;
-          });
-        })).then(function (tamanos) {
-          const total = tamanos.reduce(function (suma, t) { return suma + t; }, 0);
-          return { nombre: nombre, entradas: solicitudes.length, bytes: total };
-        });
-      });
-    });
-  }
-
-  /**
-   * Lista las cachés del origen con su número de entradas y tamaño.
-   * @param {string} [prefijo] solo las que empiezan así (ej. 'ta-'). En github.io el origen
-   *                           <usuario>.github.io se comparte con los demás repos del usuario.
-   */
-  function describirCaches(prefijo) {
-    if (typeof caches === 'undefined') {
-      return Promise.resolve([]);
-    }
-    return caches.keys().then(function (nombres) {
-      const propias = nombres.filter(function (n) { return !prefijo || n.indexOf(prefijo) === 0; });
-      return Promise.all(propias.map(medirCache));
-    });
-  }
-
   const Util = {
     uuid: uuid,
     fechaHoraMX: fechaHoraMX,
     horaMX: horaMX,
     diaMX: diaMX,
     formatoMoneda: formatoMoneda,
-    formatoBytes: formatoBytes,
     urlApi: urlApi,
-    fetchConTimeout: fetchConTimeout,
-    describirCaches: describirCaches
+    fetchConTimeout: fetchConTimeout
   };
 
   raiz.Util = Util;

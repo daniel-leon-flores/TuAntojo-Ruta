@@ -74,7 +74,7 @@ Prevención de envíos duplicados (4 capas):
 3. **Re-verificación:** antes de cada envío se vuelve a leer el registro y se confirma que siga `pendiente`.
 4. **Idempotencia en el backend** por `idVisita`: un reenvío regresa `200 { duplicado: true }` y cuenta como éxito.
 
-Mensajes página ↔ Service Worker: `SKIP_WAITING`, `OBTENER_VERSION`, `ESTADO_CACHES`, `LIMPIAR_IMAGENES`
+Mensajes página ↔ Service Worker: `SKIP_WAITING`, `OBTENER_VERSION`
 (página → SW) y `SYNC_INICIO`, `SYNC_RESULTADO`, `CATALOGO_DESACTUALIZADO`, `VERSION` (SW → página).
 
 ### Hardware ético

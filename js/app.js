@@ -31,8 +31,7 @@
     inicio:         { archivo: './views/inicio.html',         titulo: 'Inicio',     icono: 'inicio', roles: ['preventista', 'supervisor'] },
     visita:         { archivo: './views/visita.html',         titulo: 'Visita',     icono: 'ubicacion', roles: ['preventista'] },
     bitacora:       { archivo: './views/bitacora.html',       titulo: 'Visitas',    icono: 'bitacora', roles: ['preventista', 'supervisor'] },
-    supervisor:     { archivo: './views/supervisor.html',     titulo: 'Resumen',    icono: 'panel', roles: ['supervisor'] },
-    almacenamiento: { archivo: './views/almacenamiento.html', titulo: 'Espacio',    icono: 'almacenamiento', roles: ['preventista', 'supervisor'] }
+    supervisor:     { archivo: './views/supervisor.html',     titulo: 'Resumen',    icono: 'panel', roles: ['supervisor'] }
   };
   const RUTA_INICIAL = 'inicio';
 

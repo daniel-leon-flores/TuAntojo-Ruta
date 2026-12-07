@@ -17,7 +17,7 @@
 
 | Integrante | Archivos | Fase |
 |---|---|---|
-| 1 · App Shell, Cache API, instalabilidad | `index.html`, `css/styles.css`, `manifest.json`, `sw.js`, `js/app.js`, `js/ui.js`, `js/instalacion.js`, `js/vistas/inicio.js`, `js/vistas/almacenamiento.js`, `views/*.html`, `tools/generar-iconos.js`, `tools/verificar-rutas.js` | 1 |
+| 1 · App Shell, Cache API, instalabilidad | `index.html`, `css/styles.css`, `manifest.json`, `sw.js`, `js/app.js`, `js/ui.js`, `js/instalacion.js`, `js/vistas/inicio.js`, `views/*.html`, `tools/generar-iconos.js`, `tools/verificar-rutas.js` | 1 |
 | 2 · IndexedDB + Outbox | `js/db-helper.js` (`self.DB`), `js/sync-core.js` (`self.SyncCore`), `js/catalogos.js`, `js/vistas/bitacora.js`, panel Diagnóstico | 2 |
 | 3 · Background Sync + hardware | `sw.js` (evento `sync`, `message`), `js/sync-cliente.js`, `js/geo-helper.js` (`self.Geo`), `js/camera-helper.js` (`self.Camara`), `js/vistas/pre-permiso.js` | 4 |
 | 4 · Reglas de negocio + panel | `js/reglas-negocio.js` (`self.Reglas`, UMD), `tests/reglas-negocio.test.js`, `js/vistas/visita.js` (pasos 1, 3, 5), `js/vistas/supervisor.js`, revalidación en `backend/server.js` | 3 |
@@ -115,7 +115,7 @@ Semilla del servidor: `backend/data/seed.json` (9 tiendas, 40 productos).
 | Fase | Responsable | Resultado verificable |
 |---|---|---|
 | 0 | Equipo | Estructura, `config.js`, `utilidades.js`, verificador con autotest, backend + seed, imágenes SVG |
-| 1 | Integrante 1 | App Shell instalable, router, manifest sin advertencias, SW con 4 estrategias, vista Almacenamiento |
+| 1 | Integrante 1 | App Shell instalable, router, manifest sin advertencias, SW con 4 estrategias |
 | 2 | Integrante 2 | `db-helper.js`, catálogos en IndexedDB, `sync-core.js`, bitácora, panel Diagnóstico |
 | 3 | Integrante 4 | `reglas-negocio.js` + tests, revalidación en backend, asistente (pasos 1, 3, 5), panel supervisor |
 | 4 | Integrante 3 | Evento `sync`, `sync-cliente.js`, pre-permiso, GPS, cámara, pasos 2 y 4 del asistente |

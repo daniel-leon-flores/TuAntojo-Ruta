@@ -75,14 +75,12 @@ const ARCHIVOS_APP_SHELL = [
   './js/vistas/bitacora.js',
   './js/app.js',
   './js/vistas/inicio.js',
-  './js/vistas/almacenamiento.js',
   './js/vistas/visita.js',
   './js/vistas/supervisor.js',
   './views/inicio.html',
   './views/visita.html',
   './views/bitacora.html',
   './views/supervisor.html',
-  './views/almacenamiento.html',
   './img/icons/icon-192.png',
   './img/icons/icon-512.png',
   './img/icons/icon-maskable-512.png',
@@ -444,22 +442,6 @@ self.addEventListener('message', function (event) {
 
     case 'OBTENER_VERSION':
       responder(event, { tipo: 'VERSION', version: CONFIG.APP_VERSION, caches: CACHES_VIGENTES });
-      break;
-
-    case 'ESTADO_CACHES':
-      event.waitUntil(
-        Util.describirCaches(PREFIJO_CACHES)
-          .then(function (lista) { responder(event, { tipo: 'ESTADO_CACHES', caches: lista }); })
-          .catch(function (error) { responder(event, { tipo: 'ERROR', mensaje: String(error && error.message) }); })
-      );
-      break;
-
-    case 'LIMPIAR_IMAGENES':
-      event.waitUntil(
-        caches.delete(CACHE_IMAGENES)
-          .then(function (borrada) { responder(event, { tipo: 'IMAGENES_LIMPIAS', borrada: borrada }); })
-          .catch(function (error) { responder(event, { tipo: 'ERROR', mensaje: String(error && error.message) }); })
-      );
       break;
 
     default:

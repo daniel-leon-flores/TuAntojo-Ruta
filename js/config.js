@@ -5,7 +5,7 @@
  *            "cambia el TTL a 1 minuto" o "el radio de la geocerca a 50 m", se cambia AQUÍ.
  *            Se carga en la página (<script defer>), en el Service Worker (importScripts)
  *            y en Node (require). Por eso NO usa window ni document.
- * Requisitos que cubre: RN-02, RN-04 (mínimos), RN-06, 4.B (TTL, FIFO, versionado), 5.B (cuotas)
+ * Requisitos que cubre: RN-02, RN-04 (mínimos), RN-06, 4.B (TTL, FIFO, versionado)
  */
 (function (raiz) {
   'use strict';
@@ -27,7 +27,7 @@
   // APP_VERSION: súbela en CADA despliegue. Cambia el nombre de la caché del App Shell
   // (ta-shell-v<versión>), el navegador detecta un Service Worker nuevo y aparece el banner
   // "Nueva versión disponible".
-  const APP_VERSION = '1.2.3';
+  const APP_VERSION = '1.2.4';
 
   // Versión de las cachés de DATOS (catálogos, imágenes, historial). Súbela solo si cambia el
   // formato de lo que se guarda; así los catálogos no se pierden en cada despliegue.
@@ -37,7 +37,7 @@
     APP_VERSION: APP_VERSION,
     VERSION_CACHES_DATOS: VERSION_CACHES_DATOS,
 
-    // Nombres de las cachés (los usan sw.js y la vista Almacenamiento).
+    // Nombres de las cachés (los usa sw.js).
     CACHES: {
       SHELL: 'ta-shell-v' + APP_VERSION,
       CATALOGOS: 'ta-catalogos-v' + VERSION_CACHES_DATOS,
@@ -61,7 +61,6 @@
     TTL_PRODUCTOS_MS: 12 * 60 * 60 * 1000,          // 12 h
     TTL_IMAGENES_MS: 12 * 60 * 60 * 1000,           // 12 h
     MAX_IMAGENES_CACHE: 30,                         // expulsión FIFO
-    UMBRAL_ALERTA_CUOTA: 0.8,                       // avisar al superar 80 % de la cuota
 
     // -------------------------------------------------------------------------
     // IndexedDB y sincronización – Integrantes 2 y 3
