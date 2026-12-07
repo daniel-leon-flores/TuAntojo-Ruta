@@ -71,8 +71,7 @@ Entregables:
    activate con Promise.all, flujo de actualización con banner + SKIP_WAITING por postMessage
    (sin skipWaiting automático). Deja preparado `importScripts` y el listener `sync` vacío con TODO
    para la Fase 3.
-6. Vista “Almacenamiento”: navigator.storage.estimate(), tamaño y número de entradas por caché,
-   botón persist() por clic, alerta de cuota y botón para limpiar la caché de imágenes.
+6. (Se quitó la vista “Almacenamiento”: el enunciado solo pide el límite FIFO de 30 imágenes.)
 
 Comenta en sw.js, con lenguaje de defensa: por qué cada estrategia, cómo se calcula el TTL, qué pasa
 si el TTL expiró y no hay red, y cómo funciona la expulsión FIFO.

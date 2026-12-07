@@ -141,7 +141,7 @@ tiene la misma prioridad que el funcionamiento: si hay que elegir entre código 
 │   ├── instalacion.js         # Integrante 1 (beforeinstallprompt / iOS)
 │   ├── vistas/                # controladores de cada vista (visita, bitacora, supervisor…)
 │   └── app.js                 # arranque, router, registro del SW
-├── views/                     # inicio.html, visita.html, bitacora.html, supervisor.html, almacenamiento.html
+├── views/                     # inicio.html, visita.html, bitacora.html, supervisor.html
 ├── img/
 │   ├── icons/                 # icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png (180)
 │   ├── screenshots/           # wide.png (ej. 1280x720), narrow.png (ej. 720x1280)
@@ -187,8 +187,7 @@ self.CONFIG = {
   MAX_IMAGENES_CACHE: 30,         // FIFO
   FETCH_TIMEOUT_MS: 8000,
   MONTO_MINIMO_PEDIDO: 100,       // mínimo de compra (MXN)
-  MIN_CARACTERES_MOTIVO: 10,
-  UMBRAL_ALERTA_CUOTA: 0.8
+  MIN_CARACTERES_MOTIVO: 10
 };
 ```
 
@@ -325,7 +324,7 @@ Decisiones para casos que el enunciado no detalla (documentarlas en el README):
   Al leer: si `Date.now() - timestamp < TTL` → caché; si expiró → red y se reescribe; **si expiró y no hay red → se sirve la copia vencida** (offline-first) y se avisa a la UI por `postMessage` (`CATALOGO_DESACTUALIZADO`).
 - **Versionado:** en `activate`, borrar con `Promise.all(keys.filter(no está en la lista blanca).map(caches.delete))` y luego `clients.claim()`.
 - **Actualización:** **no** hacer `skipWaiting()` automático (rompería una visita en curso). La página detecta el SW en `waiting`, muestra banner “Nueva versión disponible” y al aceptar envía `postMessage({ tipo: 'SKIP_WAITING' })`; en `controllerchange` recarga una sola vez.
-- **Cuotas:** vista “Almacenamiento” con `navigator.storage.estimate()` (uso/cuota, tamaño por caché y número de registros por store), botón para `navigator.storage.persist()` (solo por clic) y aviso cuando el uso supere `UMBRAL_ALERTA_CUOTA`, sugiriendo purgar. Manejar `QuotaExceededError` en IndexedDB con mensaje claro.
+- **Cuotas:** el límite de 30 imágenes con FIFO acota el espacio de la caché. No hay vista de “Almacenamiento” (el equipo decidió quitarla). Manejar `QuotaExceededError` en IndexedDB con mensaje claro.
 - El SW carga con `importScripts('./js/config.js', './js/utilidades.js', './js/db-helper.js', './js/sync-core.js')`; esos archivos no deben usar `window`/`document`.
 
 ### 5.C Persistencia y sincronización (Integrantes 2 y 3)
@@ -352,7 +351,7 @@ Decisiones para casos que el enunciado no detalla (documentarlas en el README):
 - `notificarClientes`: `clients.matchAll({ type: 'window', includeUncontrolled: true })` → `postMessage({ tipo: 'SYNC_RESULTADO', ...resumen })`.
 
 **Comunicación bidireccional con `postMessage`**
-- Página → SW: `SKIP_WAITING`, `OBTENER_VERSION`, `ESTADO_CACHES`, `LIMPIAR_IMAGENES`.
+- Página → SW: `SKIP_WAITING`, `OBTENER_VERSION`.
 - SW → página: `SYNC_INICIO`, `SYNC_RESULTADO`, `CATALOGO_DESACTUALIZADO`, `VERSION`.
 - La UI actualiza contador de pendientes, bitácora y un *toast* al recibir `SYNC_RESULTADO`.
 
@@ -377,7 +376,7 @@ Decisiones para casos que el enunciado no detalla (documentarlas en el README):
 - Español (México), mobile-first, botones grandes para uso en campo, alto contraste, identidad “dulce mexicano” (paleta propia en variables CSS).
 - **Selector de rol** al inicio: *Preventista* / *Supervisor* (guardado localmente; se puede cambiar).
 - Barra superior: estado de conexión (en línea / sin conexión), contador de visitas pendientes, botón de instalar (cuando aplique).
-- Router por hash: `#/inicio`, `#/visita`, `#/bitacora`, `#/supervisor`, `#/almacenamiento`. Las vistas son archivos en `./views/` cargados con `fetch` (precacheados).
+- Router por hash: `#/inicio`, `#/visita`, `#/bitacora`, `#/supervisor`. Las vistas son archivos en `./views/` cargados con `fetch` (precacheados).
 - **Asistente de visita (preventista):** 1) elegir tienda (buscador, oculta inactivas o las marca) → 2) evidencia de presencia (pre-permiso GPS, resultado con distancia y bandera, o Plan B) → 3) pedido opcional (catálogo con imagen, cantidad, precio aplicado y tipo de precio visibles, total, método de pago con RN-04 en vivo) → 4) anaquel (estado, comentarios, foto con pre-permiso, mantenimiento) → 5) resumen con checklist de RN-01…RN-06 y botón “Cerrar visita”.
 - **Bitácora:** lista por estado (`pendiente`/`sincronizado`/`error`), candado en las sincronizadas, reintentar/eliminar solo en no sincronizadas, botón “Purgar Historial Sincronizado”, botón “Sincronizar ahora”.
 - **Panel de supervisión (indicadores del día, zona horaria America/Mexico_City):** visitas completadas, en sitio / fuera de rango / manual, monto total vendido, contado vs. crédito, distribución de estados de exhibidor, exhibidores que requieren mantenimiento (con miniatura de foto), pendientes de sincronizar, y **consolidado de pedidos por SKU para almacén**. Datos locales (IndexedDB) + datos del servidor (Network First) cuando hay red, indicando claramente la fuente y la hora de actualización.
