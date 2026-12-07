@@ -300,7 +300,8 @@ Decisiones para casos que el enunciado no detalla (documentarlas en el README):
   `apple-mobile-web-app-capable`, `mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`, `apple-mobile-web-app-title`.
 - Android/Chrome: capturar `beforeinstallprompt` (`preventDefault`, guardar evento), mostrar botón propio “Instalar app”,
   llamar `prompt()` y leer `userChoice` con `.then`; ocultar el botón en `appinstalled` o si ya corre en `standalone`.
-- iOS: detectar iPhone/iPad (incluye iPadOS: `MacIntel` + `maxTouchPoints > 1`) que **no** esté en standalone
+- iOS: detectar iPhone/iPad **por características, nunca por `userAgent`/`platform`** (`'standalone' in navigator`
+  y sin `'onbeforeinstallprompt' in window`; cubre iPadOS sin trucos) que **no** esté en standalone
   (`navigator.standalone` / `matchMedia('(display-mode: standalone)')`) y mostrar tarjeta visual
   “Compartir → Agregar a pantalla de inicio”.
 - La etiqueta `<video>` de la cámara lleva `autoplay playsinline muted` (sin `playsinline` iOS abre el video a pantalla completa).
