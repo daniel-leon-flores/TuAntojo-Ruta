@@ -83,9 +83,49 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Etiquetas en lenguaje cotidiano
+  // ---------------------------------------------------------------------------
+
+  // DEFENSA: los datos guardados usan valores fijos ('en_sitio', 'vacio'...); aquí se traducen
+  // a palabras que entienda cualquier persona. Así la base de datos no cambia, solo lo que se ve.
+  const ETIQUETAS = {
+    ubicacion: {
+      en_sitio: 'En la tienda',
+      fuera_rango: 'Lejos de la tienda',
+      manual: 'Confirmada con el código',
+      sin_dato: 'Sin dato'
+    },
+    exhibidor: {
+      optimo: 'En buen estado',
+      parcial: 'Con pocos productos',
+      vacio: 'Vacío',
+      invadido: 'Con productos de otra marca',
+      sin_dato: 'Sin dato'
+    },
+    pago: {
+      contado: 'De contado',
+      credito: 'A crédito'
+    }
+  };
+
+  /**
+   * Traduce un valor guardado a su texto para pantalla.
+   * @param {'ubicacion'|'exhibidor'|'pago'} grupo
+   * @param {string} valor valor guardado (por ejemplo 'en_sitio')
+   * @returns {string} texto para mostrar; '—' si no hay valor
+   */
+  function etiqueta(grupo, valor) {
+    if (!valor) { return '—'; }
+    const traducciones = ETIQUETAS[grupo] || {};
+    return traducciones[valor] || valor;
+  }
+
   raiz.UI = {
     escaparHtml: escaparHtml,
     toast: toast,
-    confirmar: confirmar
+    confirmar: confirmar,
+    ETIQUETAS: ETIQUETAS,
+    etiqueta: etiqueta
   };
 })(self);

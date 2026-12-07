@@ -39,6 +39,7 @@
   <script src="./js/config.js" defer></script>
   <script src="./js/utilidades.js" defer></script>
   <script src="./js/ui.js" defer></script>
+  <script src="./js/iconos.js" defer></script>
   <script src="./js/instalacion.js" defer></script>
   <!-- Fase 2 (Integrante 2): persistencia, catálogos y núcleo del Outbox -->
   <script src="./js/db-helper.js" defer></script>
@@ -46,7 +47,11 @@
   <script src="./js/catalogos.js" defer></script>
   <!-- Fase 3 (Integrante 4): reglas de negocio puras y controladores de visita y supervisor -->
   <script src="./js/reglas-negocio.js" defer></script>
-  <!-- Fase 4 (Integrante 3): ./js/sync-cliente.js, ./js/geo-helper.js, ./js/camera-helper.js -->
+  <!-- Fase 4 (Integrante 3): sincronización en la página, GPS, cámara y tarjeta de pre-permiso -->
+  <script src="./js/sync-cliente.js" defer></script>
+  <script src="./js/geo-helper.js" defer></script>
+  <script src="./js/camera-helper.js" defer></script>
+  <script src="./js/vistas/pre-permiso.js" defer></script>
   <script src="./js/vistas/bitacora.js" defer></script>
   <script src="./js/vistas/inicio.js" defer></script>
   <script src="./js/vistas/almacenamiento.js" defer></script>
@@ -70,15 +75,15 @@
         <span class="punto" aria-hidden="true"></span><span class="chip-texto">Verificando…</span>
       </span>
 
-      <!-- Visitas pendientes de sincronizar (Fases 2 y 4 lo alimentan) -->
+      <!-- Visitas por enviar (Fases 2 y 4 lo alimentan) -->
       <a id="contador-pendientes" class="chip chip-pendientes" href="#/bitacora" hidden
-         aria-label="Visitas pendientes de sincronizar">
-        <span aria-hidden="true">⏳</span> <span class="chip-numero">0</span>
+         aria-label="Visitas por enviar">
+        <span data-icono="reloj" data-icono-tamano="16"></span> <span class="chip-numero">0</span>
       </a>
 
       <!-- Botón propio de instalación (Android/Chrome), visible solo tras beforeinstallprompt -->
       <button id="btn-instalar" class="boton boton-instalar" type="button" hidden>
-        <span aria-hidden="true">⬇</span> Instalar app
+        <span data-icono="descargar" data-icono-tamano="18"></span> Instalar app
       </button>
     </div>
   </header>
@@ -91,7 +96,7 @@
 
   <!-- ============ Instrucciones de instalación para iPhone / iPad ============ -->
   <section id="tarjeta-ios" class="tarjeta tarjeta-ios" hidden aria-labelledby="titulo-ios">
-    <button id="btn-cerrar-ios" class="boton-cerrar" type="button" aria-label="Cerrar instrucciones">×</button>
+    <button id="btn-cerrar-ios" class="boton-cerrar" type="button" aria-label="Cerrar instrucciones"><span data-icono="cerrar" data-icono-tamano="22"></span></button>
     <h2 id="titulo-ios">Instala TuAntojo en tu iPhone</h2>
     <ol class="pasos-ios">
       <li>
@@ -102,7 +107,7 @@
         </svg>
         en la barra de Safari.
       </li>
-      <li>Desliza y elige <strong>“Agregar a pantalla de inicio”</strong> <span aria-hidden="true">➕</span>.</li>
+      <li>Desliza y elige <strong>“Agregar a pantalla de inicio”</strong> <span data-icono="agregar" data-icono-tamano="20"></span>.</li>
       <li>Toca <strong>Agregar</strong>. Abre la app desde el ícono para trabajar sin conexión.</li>
     </ol>
   </section>

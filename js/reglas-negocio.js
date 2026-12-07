@@ -52,6 +52,8 @@
   const METODOS_PAGO = { CONTADO: 'contado', CREDITO: 'credito' };
   const ESTADOS_EXHIBIDOR = ['optimo', 'parcial', 'vacio', 'invadido'];
   const ESTADOS_QUE_EXIGEN_FOTO = ['vacio', 'invadido'];
+  // Cómo se nombra cada estado en los mensajes que lee la persona usuaria.
+  const DESCRIPCION_ESTADO_CON_FOTO = { vacio: 'vacío', invadido: 'con productos de otra marca' };
   const TIPOS_PRECIO = { UNITARIO: 'unitario', MAYOREO: 'mayoreo' };
 
   // Justificaciones válidas del Plan B (RN-01).
@@ -153,12 +155,12 @@
 
     if (!producto || !producto.sku) {
       resultado.errores.push({ regla: RN.PRECIO, campo: 'sku',
-        mensaje: 'Producto desconocido o no está en el catálogo.' });
+        mensaje: 'Ese producto no está en la lista.' });
       return resultado;
     }
     if (!esEnteroPositivo(resultado.cantidad)) {
       resultado.errores.push({ regla: RN.PRECIO, campo: 'cantidad',
-        mensaje: 'La cantidad de ' + producto.sku + ' debe ser un entero mayor que cero.' });
+        mensaje: 'La cantidad de ' + (producto.nombre || producto.sku) + ' debe ser un número entero mayor que cero.' });
       return resultado;
     }
 
@@ -221,7 +223,7 @@
     if (items.length === 0) {
       if (exigirPedido) {
         errores.push({ regla: RN.PRECIO, campo: 'items',
-          mensaje: 'Agrega al menos una partida al pedido.' });
+          mensaje: 'Agrega al menos un producto al pedido.' });
       }
       return { valida: errores.length === 0, errores: errores };
     }
@@ -234,7 +236,7 @@
       // DEFENSA: el mismo SKU en dos partidas permitiría pedir más que el stock (2 × 251 con stock 500).
       if (skusVistos[partida.sku]) {
         errores.push({ regla: RN.PRECIO, campo: 'items[' + partida.sku + ']',
-          mensaje: 'El producto ' + partida.sku + ' aparece en más de una partida: junta las cantidades en una sola.' });
+          mensaje: (producto.nombre || partida.sku) + ' aparece más de una vez: junta las cantidades en una sola.' });
         return;
       }
       skusVistos[partida.sku] = true;
@@ -242,8 +244,8 @@
       const stock = numero(producto.stockDisponible);
       if (partida.cantidad > stock) {
         errores.push({ regla: RN.PRECIO, campo: 'items[' + partida.sku + '].cantidad',
-          mensaje: 'La cantidad de ' + producto.sku + ' (' + partida.cantidad +
-            ') supera el stock disponible (' + stock + ').' });
+          mensaje: 'Solo hay ' + stock + ' piezas de ' + (producto.nombre || producto.sku) +
+            ' y pediste ' + partida.cantidad + '.' });
       }
     });
 
@@ -252,8 +254,8 @@
     // DEFENSA: comparación en centavos para evitar 99.999999 < 100 por redondeo binario.
     if (aCentavos(total) < aCentavos(minimo)) {
       errores.push({ regla: RN.PRECIO, campo: 'totalPedido',
-        mensaje: 'El total del pedido ($' + total.toFixed(2) + ') es menor al mínimo de compra ($' +
-          minimo.toFixed(2) + ').' });
+        mensaje: 'El pedido suma $' + total.toFixed(2) + ' y la compra mínima es de $' +
+          minimo.toFixed(2) + '.' });
     }
 
     return { valida: errores.length === 0, errores: errores };
@@ -278,9 +280,9 @@
     const limite = aCentavos(tienda.limiteCredito);
     if (total > limite) {
       errores.push({ regla: RN.CREDITO, campo: 'metodoPago',
-        mensaje: 'El total ($' + pesos(total).toFixed(2) + ') excede el límite de crédito de "' +
+        mensaje: 'El pedido ($' + pesos(total).toFixed(2) + ') pasa del crédito que tiene "' +
           (tienda.nombreTienda || tienda.idTienda) + '" ($' + pesos(limite).toFixed(2) + '). ' +
-          'Cambia a contado o reduce partidas.' });
+          'Elige pago de contado o quita productos.' });
     }
     return { valida: errores.length === 0, errores: errores };
   }
@@ -356,8 +358,7 @@
 
     if (registro.validacionGeocerca !== calculada.validacionGeocerca) {
       errores.push({ regla: RN.GEOCERCA, campo: 'validacionGeocerca',
-        mensaje: 'La geocerca declarada ("' + registro.validacionGeocerca + '") no coincide con la ' +
-          'calculada ("' + calculada.validacionGeocerca + '", distancia: ' +
+        mensaje: 'La ubicación de la visita no coincide con la distancia a la tienda (' +
           describirDistancia(calculada.distanciaMetros) + ').' });
       return errores;
     }
@@ -366,7 +367,7 @@
     const minimoCaracteres = numero(obtenerConfig().MIN_CARACTERES_MOTIVO);
     if (calculada.exigeMotivo && texto(registro.motivoFueraRango).length < minimoCaracteres) {
       errores.push({ regla: RN.GEOCERCA, campo: 'motivoFueraRango',
-        mensaje: 'Escribe el motivo de atender fuera de la geocerca (mínimo ' + minimoCaracteres + ' caracteres).' });
+        mensaje: 'Escribe por qué atiendes lejos de la tienda (al menos ' + minimoCaracteres + ' letras).' });
     }
     return errores;
   }
@@ -388,28 +389,28 @@
     const planB = registro.planB;
     if (!planB) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'planB',
-        mensaje: 'Sin GPS confiable: captura el Plan B con la justificación y el código de la tienda.' });
+        mensaje: 'No hay una ubicación confiable: elige el motivo y escribe el código de la tienda.' });
       return errores;
     }
     if (JUSTIFICACIONES_PLAN_B.indexOf(texto(planB.justificacion)) === -1) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'planB.justificacion',
-        mensaje: 'Elige una justificación válida del Plan B.' });
+        mensaje: 'Elige por qué no se pudo usar la ubicación.' });
     }
 
     // DEFENSA RN-01: el código debe coincidir con la tienda elegida (que además existe y está activa).
     const codigo = texto(planB.codigoTiendaCapturado);
     if (!codigo) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'planB.codigoTiendaCapturado',
-        mensaje: 'Captura el código de la tienda para validar la visita.' });
+        mensaje: 'Escribe el código de la tienda.' });
     } else if (codigo !== tienda.idTienda) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'planB.codigoTiendaCapturado',
-        mensaje: 'El código capturado (' + codigo + ') no coincide con la tienda seleccionada (' +
+        mensaje: 'El código escrito (' + codigo + ') no coincide con la tienda elegida (' +
           tienda.idTienda + ').' });
     }
 
     if (registro.validacionGeocerca !== VALIDACION_GEOCERCA.MANUAL) {
       errores.push({ regla: RN.GEOCERCA, campo: 'validacionGeocerca',
-        mensaje: 'Sin GPS confiable, validacionGeocerca debe ser "manual".' });
+        mensaje: 'Sin ubicación confiable, la visita debe quedar confirmada con el código de la tienda.' });
     }
     return errores;
   }
@@ -424,13 +425,13 @@
   function validarEvidenciaPresencia(registroVisita, tienda) {
     if (!tienda) {
       return { valida: false, errores: [{ regla: RN.EVIDENCIA, campo: 'idTienda',
-        mensaje: 'Debes seleccionar una tienda válida antes de cerrar la visita.' }] };
+        mensaje: 'Elige una tienda para poder cerrar la visita.' }] };
     }
     let errores = [];
     if (!tienda.activo) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'idTienda',
         mensaje: 'La tienda "' + (tienda.nombreTienda || tienda.idTienda) +
-          '" está inactiva y no acepta visitas.' });
+          '" está inactiva y no recibe visitas.' });
     }
 
     const registro = registroVisita || {};
@@ -453,7 +454,7 @@
 
     if (ESTADOS_EXHIBIDOR.indexOf(estado) === -1) {
       errores.push({ regla: RN.ANAQUEL, campo: 'estadoExhibidor',
-        mensaje: 'Selecciona un estado del exhibidor (óptimo, parcial, vacío o invadido).' });
+        mensaje: 'Elige cómo está el exhibidor.' });
       return { valida: false, errores: errores };
     }
 
@@ -462,7 +463,7 @@
       const foto = texto(anaquel.evidenciaFotoBase64);
       if (!foto || foto.indexOf('data:image/') !== 0) {
         errores.push({ regla: RN.ANAQUEL, campo: 'evidenciaFotoBase64',
-          mensaje: 'El exhibidor "' + estado + '" exige foto del anaquel antes de cerrar la visita.' });
+          mensaje: 'Si el exhibidor está ' + DESCRIPCION_ESTADO_CON_FOTO[estado] + ', hay que tomar una foto.' });
       }
     }
 
@@ -491,7 +492,7 @@
 
     if (tienda && datosVisita.idTienda && tienda.idTienda !== datosVisita.idTienda) {
       errores.push({ regla: RN.EVIDENCIA, campo: 'idTienda',
-        mensaje: 'La tienda recibida (' + tienda.idTienda +
+        mensaje: 'La tienda enviada (' + tienda.idTienda +
           ') no coincide con la tienda de la visita (' + datosVisita.idTienda + ').' });
     }
 
@@ -515,7 +516,7 @@
       // Método de pago válido.
       if ([METODOS_PAGO.CONTADO, METODOS_PAGO.CREDITO].indexOf(datosVisita.pedido.metodoPago) === -1) {
         errores.push({ regla: RN.PRECIO, campo: 'metodoPago',
-          mensaje: 'Elige un método de pago: contado o crédito.' });
+          mensaje: 'Elige la forma de pago: de contado o a crédito.' });
       }
     }
 

@@ -51,9 +51,6 @@
     }, function (error) {
       promesaCarga = null;
       console.error('[CATALOGOS] No se pudo actualizar el catálogo:', error.message);
-      if (raiz.UI && typeof raiz.UI.toast === 'function') {
-        raiz.UI.toast('Sin conexión de catálogos: se usan los datos guardados en este teléfono.', 'aviso', 5000);
-      }
       throw error;
     });
     return promesaCarga;
@@ -111,6 +108,12 @@
       alHaberRed();
     }
     raiz.addEventListener('online', alHaberRed);
+    // DEFENSA: en la PRIMERA visita la petición de arriba sale antes de que el Service Worker controle
+    // la página, así que no pasa por la caché con TTL. Cuando el SW toma el control se vuelve a pedir
+    // el catálogo, ahora sí a través de él, y queda guardado en la Cache API (TTL 24 h / 12 h).
+    if (raiz.navigator.serviceWorker) {
+      raiz.navigator.serviceWorker.addEventListener('controllerchange', alHaberRed);
+    }
   }
 
   raiz.Catalogos = {

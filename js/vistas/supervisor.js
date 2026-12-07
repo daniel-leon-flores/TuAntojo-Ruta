@@ -3,7 +3,7 @@
  * Responsable: Integrante 4 – philarvz – Reglas de negocio y panel
  * Propósito: Indicadores del día (visitas, geocerca, exhibidores, pendientes), consolidado por SKU
  *            para almacén y fuente de los datos (local / servidor + hora de actualización).
- *            Siempre usa los datos locales (IndexedDB) y, si el usuario lo pide, los combina con
+ *            Siempre usa los datos locales (IndexedDB) y, si hay internet, los combina con
  *            GET /api/visitas (Network First en el SW) sin contar dos veces la misma visita.
  * Requisitos que cubre: Sección 6 de AGENTS.md (panel), Fase 3 · entregable 5
  *                       (gráficas en CSS/SVG puro, sin librerías)
@@ -63,10 +63,10 @@
       .then(function (respuesta) {
         const fuente = respuesta.headers.get('x-sw-fuente');
         if (fuente === FUENTE_SW.SIN_COPIA) {
-          return { visitas: null, descripcion: 'servidor no disponible (sin conexión y sin copia guardada)' };
+          return { visitas: null, descripcion: null };
         }
         if (!respuesta.ok) {
-          return { visitas: null, descripcion: 'servidor no disponible (HTTP ' + respuesta.status + ')' };
+          return { visitas: null, descripcion: null };
         }
         return respuesta.json().then(function (visitas) {
           return { visitas: visitas, descripcion: describirFuenteServidor(respuesta, fuente) };
@@ -74,15 +74,15 @@
       })
       .catch(function (error) {
         console.warn('[SUPERVISOR] Sin visitas del servidor:', error.message);
-        return { visitas: null, descripcion: 'servidor no disponible (' + error.message + ')' };
+        return { visitas: null, descripcion: null };
       });
   }
 
-  /** "servidor (en vivo)" o "servidor (copia guardada sin conexión, del <fecha y hora>)". */
+  /** "oficina (al momento)" o "oficina (copia guardada el <fecha y hora>)". */
   function describirFuenteServidor(respuesta, fuente) {
-    if (fuente !== FUENTE_SW.COPIA) { return 'servidor (en vivo)'; }
+    if (fuente !== FUENTE_SW.COPIA) { return 'oficina (al momento)'; }
     const guardadaEn = Number(respuesta.headers.get('x-sw-timestamp'));
-    return 'servidor (copia guardada sin conexión, del ' + Util.fechaHoraMX(new Date(guardadaEn).toISOString()) + ')';
+    return 'oficina (copia guardada el ' + Util.fechaHoraMX(new Date(guardadaEn).toISOString()) + ')';
   }
 
   // ---------------------------------------------------------------------------
@@ -115,7 +115,7 @@
   /**
    * Lee y combina todo lo que necesita el panel.
    * @param {string} fecha AAAA-MM-DD
-   * @param {boolean} usarServidor true si el supervisor marcó "Combinar con datos del servidor"
+   * @param {boolean} usarServidor true si hay internet (sin internet solo se usan los datos del teléfono)
    * @returns {Promise<{ resumenes: Array, visitas: Array, fuentes: string[] }>}
    */
   function leerDatosDelPanel(fecha, usarServidor) {
@@ -126,7 +126,7 @@
       .then(function (datos) {
         const servidor = datos[2];
         const visitasServidor = servidor.visitas || [];
-        const fuentes = ['este dispositivo (IndexedDB)'];
+        const fuentes = ['este teléfono'];
         if (servidor.descripcion) { fuentes.push(servidor.descripcion); }
         return {
           resumenes: unirPorIdVisita(visitasServidor.map(resumirVisitaServidor), datos[0]),
@@ -224,7 +224,7 @@
     if (!elemento) { return; }
     const claves = Object.keys(datos);
     if (claves.length === 0) {
-      elemento.innerHTML = '<p class="vista-subtitulo">Sin datos para esta fecha.</p>';
+      elemento.innerHTML = '<p class="vista-subtitulo">Todavía no hay datos este día.</p>';
       return;
     }
     const total = claves.reduce(function (suma, clave) { return suma + datos[clave]; }, 0);
@@ -247,27 +247,27 @@
         UI.escaparHtml(resumen.nombreTienda || resumen.idTienda) + '">';
     }
     if (resumen.tieneFoto) {
-      return '<span class="mant-chip" title="La foto está en el servidor">📸</span>';
+      return '<span class="mant-chip" title="La foto está en la oficina">' + raiz.Iconos.html('imagen', { tamano: 24 }) + '</span>';
     }
-    return '<span class="mant-chip mant-sin-foto" title="Sin foto">📷✗</span>';
+    return '<span class="mant-chip mant-sin-foto" title="Sin foto">' + raiz.Iconos.html('camara-apagada', { tamano: 24 }) + '</span>';
   }
 
   function pintarMantenimientos(lista, fotos) {
     if (lista.length === 0) {
-      $('#sup-mantenimiento').innerHTML = '<li class="vista-subtitulo">Ningún exhibidor requiere mantenimiento hoy.</li>';
+      $('#sup-mantenimiento').innerHTML = '<li class="vista-subtitulo">Ningún exhibidor necesita arreglo este día.</li>';
       return;
     }
     $('#sup-mantenimiento').innerHTML = lista.map(function (resumen) {
       return '<li class="tarjeta mant">' + htmlFotoMantenimiento(resumen, fotos) +
         '<div><strong>' + UI.escaparHtml(resumen.nombreTienda || resumen.idTienda) + '</strong>' +
-        '<small>' + UI.escaparHtml(resumen.estadoExhibidor || '—') + ' · ' + Util.horaMX(resumen.fecha) +
+        '<small>' + UI.escaparHtml(UI.etiqueta('exhibidor', resumen.estadoExhibidor)) + ' · ' + Util.horaMX(resumen.fecha) +
         '</small></div></li>';
     }).join('');
   }
 
   function pintarConsolidado(lista) {
     if (lista.length === 0) {
-      $('#sup-consolidado').innerHTML = '<p class="vista-subtitulo">Sin pedidos aún para esta fecha.</p>';
+      $('#sup-consolidado').innerHTML = '<p class="vista-subtitulo">Todavía no hay pedidos este día.</p>';
       return;
     }
     const totalesGenerales = lista.reduce(function (acumulado, fila) {
@@ -285,27 +285,17 @@
     }).join('');
 
     $('#sup-consolidado').innerHTML =
-      '<table class="tabla"><thead><tr><th>SKU</th><th>Producto</th>' +
+      '<table class="tabla"><thead><tr><th>Código</th><th>Producto</th>' +
       '<th class="numero">Piezas</th><th class="numero">Pedidos</th>' +
       '<th class="numero">Importe</th></tr></thead><tbody>' + filas + '</tbody>' +
-      '<tfoot><tr><th colspan="2">Totales del día</th>' +
+      '<tfoot><tr><th colspan="2">Total del día</th>' +
       '<th class="numero">' + totalesGenerales.cantidad + '</th><th></th>' +
       '<th class="numero">' + Util.formatoMoneda(totalesGenerales.monto) + '</th></tr></tfoot></table>';
   }
 
-  const ETIQUETAS_GEOCERCA = {
-    en_sitio: '✅ En sitio',
-    fuera_rango: '⚠️ Fuera de rango',
-    manual: '📋 Plan B (manual)',
-    sin_dato: '— Sin dato'
-  };
-  const ETIQUETAS_EXHIBIDOR = {
-    optimo: '🟢 Óptimo',
-    parcial: '🟡 Parcial',
-    vacio: '🔴 Vacío',
-    invadido: '🔴 Invadido',
-    sin_dato: '— Sin dato'
-  };
+  // Los textos viven en UI.ETIQUETAS para que toda la app hable igual.
+  const ETIQUETAS_GEOCERCA = raiz.UI.ETIQUETAS.ubicacion;
+  const ETIQUETAS_EXHIBIDOR = raiz.UI.ETIQUETAS.exhibidor;
 
   /** Tarjetas de números grandes: visitas, pendientes, monto vendido y mantenimientos. */
   function pintarIndicadores(resumenes, mantenimientos) {
@@ -314,10 +304,10 @@
       return resumen.estatusSync === DB.ESTADOS_SYNC.PENDIENTE;
     }).length;
     $('#sup-kpi-visitas').textContent = String(resumenes.length);
-    $('#sup-kpi-pendientes').textContent = pendientes + ' pendiente(s) por sincronizar';
+    $('#sup-kpi-pendientes').textContent = pendientes > 0 ? pendientes + ' por enviar a la oficina' : '';
     $('#sup-kpi-monto').textContent = Util.formatoMoneda(montos.total);
-    $('#sup-kpi-pagos').textContent = 'Contado: ' + Util.formatoMoneda(montos.contado) +
-      ' · Crédito: ' + Util.formatoMoneda(montos.credito);
+    $('#sup-kpi-pagos').textContent = 'De contado: ' + Util.formatoMoneda(montos.contado) +
+      ' · A crédito: ' + Util.formatoMoneda(montos.credito);
     $('#sup-kpi-mant').textContent = String(mantenimientos.length);
   }
 
@@ -332,17 +322,17 @@
       contarPorCampo(datos.resumenes, 'estadoExhibidor'), ETIQUETAS_EXHIBIDOR);
     pintarMantenimientos(mantenimientos, fotosPorVisita(datos.visitas));
     pintarConsolidado(consolidarPorSku(datos.visitas));
-    $('#sup-fuente').textContent = 'Fuente: ' + datos.fuentes.join(' + ') +
+    $('#sup-fuente').textContent = 'Datos de: ' + datos.fuentes.join(' y ') +
       ' · Actualizado: ' + Util.fechaHoraMX(new Date().toISOString());
   }
 
   function cargarPanel() {
     const fecha = $('#sup-fecha').value || Util.diaMX(new Date().toISOString());
-    leerDatosDelPanel(fecha, $('#sup-usar-servidor').checked)
+    leerDatosDelPanel(fecha, raiz.navigator.onLine !== false)
       .then(pintarPanel)
       .catch(function (error) {
         console.error('[SUPERVISOR] No se pudo armar el panel:', error);
-        UI.toast('No se pudo cargar el panel: ' + error.message, 'error');
+        UI.toast('No se pudo mostrar el resumen. Intenta de nuevo.', 'error');
       });
   }
 
@@ -362,10 +352,8 @@
     montar: function (elemento) {
       contenedor = elemento;
       $('#sup-fecha').value = Util.diaMX(new Date().toISOString());
-      $('#sup-btn-actualizar').addEventListener('click', cargarPanel);
-      $('#sup-usar-servidor').addEventListener('change', cargarPanel);
       $('#sup-fecha').addEventListener('change', cargarPanel);
-      // Al sincronizar una visita hay que refrescar los KPIs (el conteo de pendientes baja).
+      // Al enviar una visita hay que refrescar los números (el conteo de pendientes baja).
       cancelarSuscripcion = raiz.App.suscribir('SYNC_RESULTADO', cargarPanel);
       cargarCatalogoProductos().then(cargarPanel);
     },

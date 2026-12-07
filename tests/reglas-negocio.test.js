@@ -363,7 +363,7 @@ prueba('Cantidad > stockDisponible → error', function () {
     { items: [{ sku: 'DUL-001', cantidad: 10 }] }, catalogo);
   const r = Reglas.validarMinimos(pedidoRecalculado, catalogo, { exigirPedido: true });
   assert.strictEqual(r.valida, false);
-  assert.ok(tieneError(r, 'RN-03', 'stock'));
+  assert.ok(tieneError(r, 'RN-03', 'Solo hay'));
 });
 
 prueba('Mismo SKU en dos partidas → error (no se puede saltar el stock)', function () {
@@ -373,7 +373,7 @@ prueba('Mismo SKU en dos partidas → error (no se puede saltar el stock)', func
     PRODUCTOS_POR_SKU);
   const r = Reglas.validarMinimos(pedidoRecalculado, PRODUCTOS_POR_SKU, { exigirPedido: true });
   assert.strictEqual(r.valida, false);
-  assert.ok(tieneError(r, 'RN-03', 'más de una partida'));
+  assert.ok(tieneError(r, 'RN-03', 'más de una vez'));
 });
 
 // ---------------------------------------------------------------------------

@@ -63,11 +63,13 @@
     let detalle = error && error.message ? error.message : String(error || 'error desconocido');
     // DEFENSA: QuotaExceededError es el que más confunde en campo (fotos en base64 llenan la cuota).
     if (error && error.name === 'QuotaExceededError') {
-      detalle = 'No hay espacio en el dispositivo. Purga el historial sincronizado en la Bitácora ' +
+      detalle = 'No hay espacio en el teléfono. Borra el historial enviado en Visitas ' +
         'o libera espacio y vuelve a intentar.';
     }
     const resultado = new Error('[DB] ' + accion + ': ' + detalle);
     resultado.causa = error || null;
+    // La interfaz usa esta bandera para mostrar un mensaje sencillo en lugar del texto técnico.
+    resultado.sinEspacio = Boolean(error && error.name === 'QuotaExceededError');
     return resultado;
   }
 
