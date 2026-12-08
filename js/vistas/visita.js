@@ -502,6 +502,9 @@
       .then(function () {
         if (!contenedor) { raiz.Camara.detener(); return; }
         $('#vis-selfie-camara').hidden = false;
+        // DEFENSA: con el visor abierto se oculta la fila externa para que "Tomar selfie"
+        // no esté dos veces en pantalla y el segundo botón no vuelva a pedir permiso.
+        $('#vis-selfie-acciones').hidden = true;
       })
       .catch(alFallarCamara);
   }
@@ -792,6 +795,8 @@
     if (contenedor) {
       $('#vis-camara').hidden = true;
       $('#vis-selfie-camara').hidden = true;
+      // Al cerrar el visor vuelven a aparecer "Tomar selfie" / "Elegir de mis fotos" / "Quitar selfie".
+      $('#vis-selfie-acciones').hidden = false;
     }
   }
 
